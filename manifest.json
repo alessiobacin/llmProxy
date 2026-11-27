@@ -3,7 +3,7 @@
   "type": "tool",
   "slug": "llm-proxy",
   "name": "llmProxy",
-  "version": "0.3.133",
+  "version": "0.3.134",
   "architecture_version": "v8",
   "tool_id": 45,
   "category": "transport",
@@ -61,10 +61,10 @@
       "method": "GET",
       "purpose": "Provider-qualified model catalog (OpenAI-convention list)."
     },
-    "legacy_openai": {
+    "openai_chat": {
       "path": "/v1/chat/completions",
       "method": "POST",
-      "purpose": "OpenAI-compatible Chat Completions (legacy)."
+      "purpose": "OpenAI-compatible Chat Completions."
     },
     "openai_responses": {
       "path": "/v1/responses",
@@ -76,9 +76,9 @@
       "method": "POST",
       "purpose": "Platform-facing alias for /v1/responses. Requires HierarchyContext in platform mode."
     },
-    "control_plane_legacy": {
+    "control_plane": {
       "prefix": "/api",
-      "purpose": "CLI-via-REST wrappers retained for backward compatibility. Not the primary platform integration surface."
+      "purpose": "CLI-via-REST wrappers. Not the primary platform integration surface."
     }
   },
   "depends_on": [

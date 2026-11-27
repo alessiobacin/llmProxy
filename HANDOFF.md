@@ -74,7 +74,7 @@ The 82 failures are **pre-existing** (environment-specific: Windows path separat
 - `lib/app.js` — wiring + `/api/providers/reorder`
 - `lib/cli.js` — import swap, `provider:list` + `provider:reorder` handlers, `proxyEnv` defaults
 - `lib/copilot-proxy.js` — removed escalation/price-performance/smart-router logic
-- `lib/configuration.js` — CONFIG_SPECS, LEGACY_PROJECT_ENV_KEYS_TO_REMOVE, getProjectDefaultValues
+- `lib/configuration.js` — CONFIG_SPECS, getProjectDefaultValues
 - `lib/project-context.js` — removed price/performance settings
 - `lib/model-capabilities.js` — removed `findBestModel`
 - `src/gateway/services/llm-transport.ts` — removed smartRouteInfo/pricePerformance fields

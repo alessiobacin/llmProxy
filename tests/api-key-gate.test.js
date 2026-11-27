@@ -55,7 +55,7 @@ test("api-key gate: with LLMPROXY_API_KEY, /v1/messages requires the key", async
 });
 
 test("api-key gate: without LLMPROXY_API_KEY, gate is not active (only provider errors possible)", async () => {
-  const { server, baseUrl } = await startApp({ LLMPROXY_API_KEY: "", LLMPROXY_LLM_STATS_API_KEY: "x" });
+  const { server, baseUrl } = await startApp({ LLMPROXY_API_KEY: "" });
   try {
     const res = await requestStatus(baseUrl, "/v1/messages");
     // Do not reject with UNAUTHORIZED: any error must come from provider resolution, not the gate.

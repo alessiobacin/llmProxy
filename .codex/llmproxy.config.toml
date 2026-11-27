@@ -14,7 +14,7 @@ model_provider = "llmproxy"
 
 [model_providers.llmproxy]
 name = "llmProxy"
-base_url = "http://127.0.0.1:7045/v1"
+base_url = "http://100.125.189.6:7045/v1"
 wire_api = "responses"
 # Static auth: llmProxy's inbound api-key gate expects "proxy-local" (see
 # docker-compose production env LLMPROXY_API_KEY). A static header avoids the
@@ -24,16 +24,13 @@ http_headers = { Authorization = "Bearer proxy-local" }
 # env_key = "LLMPROXY_API_KEY"
 
 [shell_environment_policy.set]
-ANTHROPIC_BASE_URL = "http://127.0.0.1:7045"
+ANTHROPIC_BASE_URL = "http://100.125.189.6:7045"
 ANTHROPIC_API_KEY = "proxy-local"
 API_TIMEOUT_MS = "3000000"
 LLMPROXY_SENDGRID_API_KEY = ""
 LLMPROXY_SENDGRID_FROM_EMAIL = ""
 LLMPROXY_SENDGRID_TO_EMAIL = ""
-LLMPROXY_SENDGRID_TO_MESSAGE_TYPE = "service_unreachable,service_recovered,provider_error,auto_escalation,provider_credit_exhausted,service_update"
+LLMPROXY_SENDGRID_TO_MESSAGE_TYPE = "service_unreachable,service_recovered,provider_error,provider_credit_exhausted,service_update"
 LLMPROXY_INFERENCE_INFO_INLINE = "1"
-LLMPROXY_METERING_INLINE = "0"
 LLMPROXY_PROVIDER_CREDIT_INLINE = "1"
-LLMPROXY_SHORT_ANSWER = "0"
-LLMPROXY_INTENT_ESCALATION = "3"
 LLMPROXY_INTENT_ESCALATION_GAP = "8"

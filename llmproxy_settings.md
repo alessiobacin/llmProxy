@@ -120,14 +120,6 @@ May be omitted: yes.
 Value when omitted: typically `7` in development/staging and `30` in production.  
 Example: `LLMPROXY_LOG_RETENTION_DAYS=30`
 
-## `LLMPROXY_METERING_INLINE`
-
-This appends metering/token information inline in the response.
-
-May be omitted: yes.  
-Value when omitted: for project settings, effectively off, so `0`.  
-Example: `LLMPROXY_METERING_INLINE=1`
-
 ## `LLMPROXY_MODE`
 
 This chooses the runtime mode of the proxy. In most local setups, `standalone` is the correct choice.
@@ -136,21 +128,22 @@ May be omitted: yes.
 Value when omitted: `standalone`.  
 Example: `LLMPROXY_MODE=standalone`
 
-## `LLMPROXY_MONGODB_CONNECTION_STRING`
+## `LLMPROXY_PROVIDER_MAX_CONCURRENT`
 
-This is the complete MongoDB connection string used for local metering/log persistence when the proxy runs in `standalone` mode. If `LLMPROXY_MODE=platform`, the platform services take priority instead.
-
-May be omitted: yes.  
-Value when omitted: unset, meaning MongoDB-backed persistence is not configured.  
-Example: `LLMPROXY_MONGODB_CONNECTION_STRING=mongodb://user:password@localhost:27017/llmproxy`
-
-## `LLMPROXY_PROVIDER_CREDIT_INLINE`
-
-This exposes provider credit or pricing information inline when such information is available. **Service-scoped variable** — must be set with `--scope service`.
+This is the preferred number of simultaneous in-flight requests per provider. Once a provider reaches it, new requests go to the next provider with spare capacity (the least loaded saturated provider is still used if nothing else is available). A provider record can override it with its own `max_concurrent`. **Service-scoped, hot-reloadable.**
 
 May be omitted: yes.  
-Value when omitted: effectively off, so `0`.  
-Example: `llmproxy config:set LLMPROXY_PROVIDER_CREDIT_INLINE 1 --scope service`
+Value when omitted: `4`. `0` disables the cap.  
+Example: `LLMPROXY_PROVIDER_MAX_CONCURRENT=6`
+
+## `LLMPROXY_PROVIDER_QUEUE_MS`
+
+This is how long (in milliseconds) a request waits when every provider is busy or about to recover from a cooldown, instead of failing or overloading a provider. After the budget expires the request proceeds on the best-ordered provider. **Service-scoped, hot-reloadable.**
+
+May be omitted: yes.  
+Value when omitted: `5000`. `0` means never wait.  
+Example: `LLMPROXY_PROVIDER_QUEUE_MS=2000`
+
 
 ## `LLMPROXY_RUNTIME_PROFILE`
 
@@ -176,10 +169,3 @@ May be omitted: yes.
 Value when omitted: automatic/default runtime selection, usually `native`.  
 Example: `LLMPROXY_SERVICE_RUNTIME=docker`
 
-## `LLMPROXY_SHORT_ANSWER`
-
-This controls concise-answer behavior. The setting is intentionally numeric because different compactness behaviors may exist.
-
-May be omitted: yes.  
-Value when omitted: `0`, meaning off.  
-Example: `LLMPROXY_SHORT_ANSWER=1`

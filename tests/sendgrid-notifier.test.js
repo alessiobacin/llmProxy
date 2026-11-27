@@ -222,3 +222,28 @@ test("reconfigure updates recipient, sender, and message types", async () => {
   assert.equal(sgMailMock.sentEmails[0].from, "next-from@test.com");
   assert.equal(sgMailMock.sentEmails[0].to, "next-to@test.com");
 });
+
+test("notifyProviderCreditExhausted sends a provider_credit_exhausted email once per throttle window", async () => {
+  const n = createSendGridNotifier({
+    apiKey: "SG.test",
+    fromEmail: "from@example.com",
+    toEmail: "to@example.com",
+    messageTypes: "provider_credit_exhausted",
+  });
+  await n.notifyProviderCreditExhausted({ provider: "opencode-go", model: "muse-spark", account: "acc1", reason: "usage limit reached", cooldownMs: 3600000 });
+  await n.notifyProviderCreditExhausted({ provider: "opencode-go", model: "muse-spark", account: "acc1", reason: "usage limit reached", cooldownMs: 3600000 });
+  assert.equal(sgMailMock.sentEmails.length, 1);
+  assert.match(sgMailMock.sentEmails[0].subject, /credit|quota|esaurit/i);
+  assert.match(sgMailMock.sentEmails[0].subject, /opencode-go/);
+});
+
+test("notifyProviderCreditExhausted is skipped when the message type is disabled", async () => {
+  const n = createSendGridNotifier({
+    apiKey: "SG.test",
+    fromEmail: "from@example.com",
+    toEmail: "to@example.com",
+    messageTypes: "provider_error",
+  });
+  await n.notifyProviderCreditExhausted({ provider: "p", reason: "quota exceeded" });
+  assert.equal(sgMailMock.sentEmails.length, 0);
+});

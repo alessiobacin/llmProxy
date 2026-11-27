@@ -255,6 +255,80 @@ test("/v1/chat/completions stream:true returns SSE OpenAI chunks ending with [DO
   });
 });
 
+test("/v1/chat/completions sends generated chunks before the upstream stream closes", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-oai-stream-live-"));
+  const encoder = new TextEncoder();
+  const upstreamChunks = [
+    "data: {\"model\":\"gpt-4o-mini\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\n",
+    "data: {\"model\":\"gpt-4o-mini\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Ciao\"},\"finish_reason\":null}]}\n\n",
+  ];
+  let upstreamFinished = false;
+  let releaseUpstream;
+  const app = makeApp(tempRoot, async () => {
+    let index = 0;
+    return {
+      ok: true,
+      status: 200,
+      headers: new Map([["content-type", "text/event-stream"]]),
+      body: {
+        getReader() {
+          return {
+            async read() {
+              if (index < upstreamChunks.length) {
+                return { done: false, value: encoder.encode(upstreamChunks[index++]) };
+              }
+              await new Promise((resolve) => { releaseUpstream = resolve; });
+              upstreamFinished = true;
+              return { done: true, value: undefined };
+            },
+          };
+        },
+      },
+    };
+  });
+
+  await withServer(app, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "openai:gpt-4o-mini", messages: [{ role: "user", content: "hi" }], stream: true }),
+    });
+    assert.equal(response.status, 200);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let received = "";
+    const readUntilContent = (async () => {
+      while (!received.includes('"content":"Ciao"')) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += decoder.decode(value, { stream: true });
+      }
+    })();
+    let timeoutHandle;
+    let wasFinishedBeforeRelease = false;
+    try {
+      await Promise.race([
+        readUntilContent,
+        new Promise((_, reject) => { timeoutHandle = setTimeout(() => reject(new Error("stream did not flush before upstream close")), 2000); }),
+      ]);
+      wasFinishedBeforeRelease = upstreamFinished;
+    } finally {
+      clearTimeout(timeoutHandle);
+      releaseUpstream?.();
+    }
+    assert.match(received, /"content":"Ciao"/);
+    assert.equal(wasFinishedBeforeRelease, false, "client receives content while the provider is still streaming");
+
+    await readUntilContent;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += decoder.decode(value, { stream: true });
+    }
+    assert.match(received, /data: \[DONE\]/);
+  });
+});
+
 test("/v1/chat/completions stream:true with stream_options.include_usage returns a final usage chunk", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-oai-stream-usage-"));
   const upstreamChunks = [

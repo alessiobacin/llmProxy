@@ -13,7 +13,6 @@ const {
   isContextLimitError,
   trimOldestNonSystemMessage,
   hasImageInOpenAiMessages,
-  hasImageInLastUserMessage,
   buildSelectionReason,
   API_KEY_PROVIDER_CONFIGS,
   getApiKeyProviderRequestUrls,
@@ -502,30 +501,6 @@ test("hasImageInOpenAiMessages detects image_url blocks", () => {
   assert.equal(hasImageInOpenAiMessages(null), false);
 });
 
-test("hasImageInLastUserMessage checks only the last user message for images", () => {
-  assert.equal(hasImageInLastUserMessage([]), false);
-  assert.equal(hasImageInLastUserMessage(null), false);
-  // last message is user with no image
-  assert.equal(hasImageInLastUserMessage([
-    { role: "user", content: [{ type: "text", text: "hello" }] },
-  ]), false);
-  // last message is user with an image
-  assert.equal(hasImageInLastUserMessage([
-    { role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/img.png" } }] },
-  ]), true);
-  // image in conversation history but NOT in last user message
-  assert.equal(hasImageInLastUserMessage([
-    { role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/img.png" } }] },
-    { role: "assistant", content: [{ type: "text", text: "that's a cat" }] },
-    { role: "user", content: [{ type: "text", text: "tell me more" }] },
-  ]), false);
-  // last message is assistant (should not happen in practice)
-  assert.equal(hasImageInLastUserMessage([
-    { role: "user", content: [{ type: "text", text: "hi" }] },
-    { role: "assistant", content: [{ type: "text", text: "hello" }] },
-  ]), false);
-});
-
 test("buildSelectionReason adds WITH VISION when hasImages is true and no failures occurred", () => {
   const r1 = buildSelectionReason([], "copilot", "gpt-4", null, false);
   assert.match(r1, /First in order from provider list$/);
@@ -923,13 +898,6 @@ test("hasImageInOpenAiMessages detects Anthropic type:image blocks (not only ima
   assert.equal(hasImageInOpenAiMessages(messages), true);
 });
 
-test("hasImageInLastUserMessage detects Anthropic type:image blocks", () => {
-  const messages = [
-    { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "BBBB" } }] },
-  ];
-  assert.equal(hasImageInLastUserMessage(messages), true);
-});
-
 test("hasImageInOpenAiMessages detects image_url in a NON-last user message", () => {
   const messages = [
     { role: "user", content: [{ type: "image_url", image_url: { url: "data:image/png;base64,CCCC" } }] },
@@ -945,4 +913,73 @@ test("hasImageInOpenAiMessages returns false for text-only messages", () => {
     { role: "assistant", content: [{ type: "text", text: "reply" }] },
   ];
   assert.equal(hasImageInOpenAiMessages(messages), false);
+});
+
+test("Responses request uses the flat tool_choice shape (name at top level) and keeps string choices", () => {
+  const { translateOpenAiChatBodyToResponsesRequest } = require("../lib/copilot-responses");
+  const base = {
+    model: "muse-spark-1.3-contributor",
+    messages: [{ role: "user", content: "call the tool" }],
+    tools: [{ type: "function", function: { name: "test_tool", description: "t", parameters: { type: "object", properties: {} } } }],
+  };
+  const forced = translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: { type: "function", function: { name: "test_tool" } } });
+  assert.deepEqual(forced.tool_choice, { type: "function", name: "test_tool" });
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: "required" }).tool_choice, "required");
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: "auto" }).tool_choice, "auto");
+  // Already-flat shape stays valid.
+  assert.deepEqual(
+    translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: { type: "function", name: "test_tool" } }).tool_choice,
+    { type: "function", name: "test_tool" },
+  );
+});
+
+test("Responses reply with a function_call maps to stop_reason tool_use; incomplete maps to max_tokens", () => {
+  const { translateResponsesApiResponseToAnthropic } = require("../lib/copilot-responses");
+  const withTool = translateResponsesApiResponseToAnthropic({
+    id: "r1", status: "completed", output: [{ type: "function_call", call_id: "c1", name: "t", arguments: "{}" }], usage: { input_tokens: 1, output_tokens: 1 },
+  }, "muse-spark-1.3-contributor");
+  assert.equal(withTool.stop_reason, "tool_use");
+  const plain = translateResponsesApiResponseToAnthropic({
+    id: "r2", status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "ciao" }] }],
+  }, "m");
+  assert.equal(plain.stop_reason, "end_turn");
+  const cut = translateResponsesApiResponseToAnthropic({ id: "r3", status: "incomplete", output: [] }, "m");
+  assert.equal(cut.stop_reason, "max_tokens");
+});
+
+test("meta-responses models only accept tool_choice auto: forced/required are downgraded, none drops the tools", () => {
+  const { translateOpenAiChatBodyToResponsesRequest } = require("../lib/copilot-responses");
+  const base = {
+    model: "muse-spark-1.3-contributor",
+    messages: [{ role: "user", content: "call the tool" }],
+    tools: [{ type: "function", function: { name: "test_tool", parameters: { type: "object", properties: {} } } }],
+  };
+  const opts = { autoToolChoiceOnly: true };
+  const forced = translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: { type: "function", function: { name: "test_tool" } } }, opts);
+  assert.equal(forced.tool_choice, "auto");
+  assert.equal(forced.tools.length, 1);
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: "required" }, opts).tool_choice, "auto");
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: "auto" }, opts).tool_choice, "auto");
+  const none = translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: "none" }, opts);
+  assert.equal(none.tools, undefined);
+  assert.equal(none.tool_choice, undefined);
+  // Without the option the choice is kept (flat shape), e.g. for Copilot.
+  assert.deepEqual(translateOpenAiChatBodyToResponsesRequest({ ...base, tool_choice: { type: "function", function: { name: "test_tool" } } }).tool_choice, { type: "function", name: "test_tool" });
+});
+
+test("meta-responses requests lower the reasoning effort when the token budget is small, and honour an explicit effort", () => {
+  const { translateOpenAiChatBodyToResponsesRequest } = require("../lib/copilot-responses");
+  const base = { model: "muse-spark-1.3-contributor", messages: [{ role: "user", content: "x" }] };
+  const opts = { autoToolChoiceOnly: true };
+  const effort = (body) => translateOpenAiChatBodyToResponsesRequest({ ...base, ...body }, opts).reasoning?.effort;
+  assert.equal(effort({ max_tokens: 256 }), "minimal");
+  assert.equal(effort({ max_tokens: 1024 }), "minimal");
+  assert.equal(effort({ max_tokens: 2048 }), "low");
+  assert.equal(effort({ max_tokens: 4096 }), "low");
+  assert.equal(effort({ max_tokens: 8192 }), undefined, "large budgets keep the model default");
+  assert.equal(effort({}), undefined, "no limit keeps the model default");
+  assert.equal(effort({ max_tokens: 256, reasoning_effort: "high" }), "high", "explicit effort wins");
+  assert.equal(effort({ max_tokens: 256, reasoning: { effort: "medium" } }), "medium");
+  // Not applied outside the meta-responses path (e.g. Copilot).
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, max_tokens: 256 }).reasoning, undefined);
 });

@@ -49,6 +49,7 @@ interface LocalProviderEntry {
   vision?: boolean;
   free_model?: boolean;
   proxy_rotation?: boolean;
+  max_concurrent?: number;
   proxy_order?: string[];
   proxy_url?: string;
   proxy_api_key?: string;
@@ -88,7 +89,6 @@ interface GatewayRequestParams {
   provider: string;
   projectName: string | null;
   configuredModel: string | null;
-  inlineMetering?: boolean | null;
   inlineInferenceInfo?: boolean | null;
   tokenStore: unknown;
   logger: unknown;
@@ -97,6 +97,7 @@ interface GatewayRequestParams {
   availableModels: string[];
   providerCandidates?: Record<string, unknown>[] | null;
   proxyRegistryFile?: string;
+  loadBalancer?: unknown;
 }
 
 // ---------- provider selection ----------
@@ -119,6 +120,30 @@ function parseProviderModelAtLabel(value: unknown): { model: string; provider: s
   return {
     model: raw.slice(0, atIndex).trim(),
     provider: normalizeProviderAlias(raw.slice(atIndex + 1).trim()),
+  };
+}
+
+/**
+ * Normalizes a stored provider entry into the candidate shape the proxy loop
+ * consumes (credentials, default model and per-account limits).
+ */
+function toProviderCandidate(p: LocalProviderEntry): Record<string, unknown> {
+  return {
+    id: p.id || p.provider || "unknown",
+    name: String(p.name || p.provider || "unknown"),
+    provider: String(p.provider || "copilot"),
+    access_token: String(p.access_token || ""),
+    auth_type: String(p.auth_type || (p.provider === "copilot" ? "oauth" : "api_key")),
+    token_type: String(p.token_type || (p.provider === "copilot" ? "bearer" : "api_key")),
+    scope: String(p.scope || (p.provider === "copilot" ? "read:user" : "api_key")),
+    default_model: p.default_model || "",
+    endpoint_variant: String(p.endpoint_variant || ""),
+    ...(p.vision === true || p.vision === false ? { vision: p.vision } : {}),
+    ...(p.free_model === true || p.free_model === false ? { free_model: p.free_model } : {}),
+    ...(p.proxy_rotation === true || p.proxy_rotation === false ? { proxy_rotation: p.proxy_rotation } : {}),
+    ...(typeof p.max_concurrent === "number" ? { max_concurrent: p.max_concurrent } : {}),
+    ...(p.proxy_url ? { proxy_url: String(p.proxy_url) } : {}),
+    ...(p.proxy_api_key ? { proxy_api_key: String(p.proxy_api_key) } : {}),
   };
 }
 
@@ -165,6 +190,7 @@ function resolveProviderSelection({
           ...(exactLocalProvider.vision === true || exactLocalProvider.vision === false ? { vision: exactLocalProvider.vision } : {}),
           ...(exactLocalProvider.free_model === true || exactLocalProvider.free_model === false ? { free_model: exactLocalProvider.free_model } : {}),
           ...(exactLocalProvider.proxy_rotation === true || exactLocalProvider.proxy_rotation === false ? { proxy_rotation: exactLocalProvider.proxy_rotation } : {}),
+          ...(typeof exactLocalProvider.max_concurrent === "number" ? { max_concurrent: exactLocalProvider.max_concurrent } : {}),
           ...(Array.isArray(exactLocalProvider.proxy_order) ? { proxy_order: exactLocalProvider.proxy_order.map((entry) => String(entry || "").trim()).filter((entry) => entry.length > 0) } : {}),
           ...(exactLocalProvider.proxy_url ? { proxy_url: String(exactLocalProvider.proxy_url) } : {}),
           ...(exactLocalProvider.proxy_api_key ? { proxy_api_key: String(exactLocalProvider.proxy_api_key) } : {}),
@@ -285,22 +311,7 @@ function resolveProviderSelection({
         // loop uses.
         defaultModel: requestedModel && requestedModel.trim() ? requestedModel.trim() : null,
         source: "token-store",
-        providerCandidates: validProviders.map((p) => ({
-          id: p.id || p.provider || "unknown",
-          name: String(p.name || p.provider || "unknown"),
-          provider: String(p.provider || "copilot"),
-          access_token: String(p.access_token || ""),
-          auth_type: String(p.auth_type || (p.provider === "copilot" ? "oauth" : "api_key")),
-          token_type: String(p.token_type || (p.provider === "copilot" ? "bearer" : "api_key")),
-          scope: String(p.scope || (p.provider === "copilot" ? "read:user" : "api_key")),
-          default_model: p.default_model || "",
-          endpoint_variant: String(p.endpoint_variant || ""),
-          ...(p.vision === true || p.vision === false ? { vision: p.vision } : {}),
-          ...(p.free_model === true || p.free_model === false ? { free_model: p.free_model } : {}),
-          ...(p.proxy_rotation === true || p.proxy_rotation === false ? { proxy_rotation: p.proxy_rotation } : {}),
-          ...(p.proxy_url ? { proxy_url: String(p.proxy_url) } : {}),
-          ...(p.proxy_api_key ? { proxy_api_key: String(p.proxy_api_key) } : {}),
-        })),
+        providerCandidates: validProviders.map((p) => toProviderCandidate(p)),
       };
     }
   }
@@ -328,7 +339,6 @@ async function executeGatewayRequest(params: GatewayRequestParams): Promise<void
     provider: params.provider,
     projectName: params.projectName,
     configuredModel: params.configuredModel,
-    inlineMetering: params.inlineMetering,
     inlineInferenceInfo: params.inlineInferenceInfo,
     tokenStore: params.tokenStore,
     logger: params.logger,
@@ -337,10 +347,12 @@ async function executeGatewayRequest(params: GatewayRequestParams): Promise<void
         availableModels: params.availableModels,
         providerCandidates: params.providerCandidates,
         proxyRegistryFile: params.proxyRegistryFile,
+        loadBalancer: params.loadBalancer,
     });
 }
 
 export {
+  toProviderCandidate,
   parseProviderModelAtLabel,
   resolveProviderSelection,
   executeGatewayRequest,

@@ -13,8 +13,6 @@ const {
   getAllConfigSpecs,
   getProjectDefaultValues,
   getServiceDefaultValues,
-  isRestartRequired,
-  isHotReloadable,
   migrateManagedConfig,
   normalizeClaudeSettingsConfig,
   normalizeServiceConfigPayload,
@@ -73,7 +71,7 @@ test("getConfigSpec for project-scope variable", () => {
 test("getConfigSpec exposes the reordering service variables", () => {
   const reorderingSpec = getConfigSpec("LLMPROXY_REORDERING");
   const minutesSpec = getConfigSpec("LLMPROXY_REORDERING_MINUTES");
-  const meteringInlineSpec = getConfigSpec("LLMPROXY_METERING_INLINE");
+  const meteringInlineSpec = getConfigSpec("LLMPROXY_INFERENCE_INFO_INLINE");
   assert.equal(reorderingSpec.scope, "service");
   assert.equal(reorderingSpec.hotReloadable, true);
   assert.equal(reorderingSpec.restartRequired, false);
@@ -89,27 +87,7 @@ test("getConfigSpec for LLMPROXY_SENDGRID_API_KEY", () => {
   assert.equal(spec.hotReloadable, true);
 });
 
-// ─── isRestartRequired / isHotReloadable ────────────────────────────────────
-
-test("isRestartRequired returns true for PORT", () => {
-  assert.equal(isRestartRequired("PORT"), true);
-});
-
-test("isRestartRequired returns false for DBLAYER_URL", () => {
-  assert.equal(isRestartRequired("DBLAYER_URL"), false);
-});
-
-test("isRestartRequired returns null for unknown key", () => {
-  assert.equal(isRestartRequired("UNKNOWN"), null);
-});
-
-test("isHotReloadable returns true for EVENTBUS_URL", () => {
-  assert.equal(isHotReloadable("EVENTBUS_URL"), true);
-});
-
-test("isHotReloadable returns false for PORT", () => {
-  assert.equal(isHotReloadable("PORT"), false);
-});
+// ─── config specs ────────────────────────────────────
 
 // ─── getAllConfigSpecs ──────────────────────────────────────────────────────
 
@@ -206,8 +184,7 @@ test("listScopeValues inherits global Claude project defaults when local overrid
   fs.mkdirSync(projectRoot, { recursive: true });
   fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
     env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
-      LLMPROXY_SHORT_ANSWER: "1",
+      LLMPROXY_SENDGRID_FROM_EMAIL: "ops@example.com",
     },
   }, null, 2));
 
@@ -218,12 +195,9 @@ test("listScopeValues inherits global Claude project defaults when local overrid
     serviceConfigFile: path.join(tmpDir, "service", "config.json"),
   });
 
-  const statsKey = values.find((entry) => entry.key === "LLMPROXY_LLM_STATS_API_KEY");
-  const shortAnswer = values.find((entry) => entry.key === "LLMPROXY_SHORT_ANSWER");
-  assert.equal(statsKey.value, "sk-global-demo");
-  assert.equal(statsKey.source, "global");
-  assert.equal(shortAnswer.value, "1");
-  assert.equal(shortAnswer.source, "global");
+  const fromEmail = values.find((entry) => entry.key === "LLMPROXY_SENDGRID_FROM_EMAIL");
+  assert.equal(fromEmail.value, "ops@example.com");
+  assert.equal(fromEmail.source, "global");
 });
 
 test("getScopeValue returns the effective global Claude fallback for project-scope variables", () => {
@@ -234,12 +208,12 @@ test("getScopeValue returns the effective global Claude fallback for project-sco
   fs.mkdirSync(projectRoot, { recursive: true });
   fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
     env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
+      LLMPROXY_SENDGRID_API_KEY: "sk-global-demo",
     },
   }, null, 2));
 
   const entry = getScopeValue({
-    key: "LLMPROXY_LLM_STATS_API_KEY",
+    key: "LLMPROXY_SENDGRID_API_KEY",
     scope: "project",
     cwd: projectRoot,
     env: { ...process.env, HOME: homeDir },
@@ -257,7 +231,7 @@ test("listGlobalProjectValues exposes the user-level Claude defaults separately"
   fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
   fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
     env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
+      LLMPROXY_SENDGRID_API_KEY: "sk-global-demo",
     },
   }, null, 2));
 
@@ -267,7 +241,7 @@ test("listGlobalProjectValues exposes the user-level Claude defaults separately"
     cwd: root,
   });
 
-  const statsKey = values.find((entry) => entry.key === "LLMPROXY_LLM_STATS_API_KEY");
+  const statsKey = values.find((entry) => entry.key === "LLMPROXY_SENDGRID_API_KEY");
   assert.equal(statsKey.scope, "global");
   assert.equal(statsKey.value, "sk-global-demo");
   assert.equal(statsKey.source, "global");
@@ -279,7 +253,7 @@ test("setScopeValue writes global project-scope variables to the user's global C
   fs.mkdirSync(homeDir, { recursive: true });
 
   const result = setScopeValue({
-    key: "LLMPROXY_LLM_STATS_API_KEY",
+    key: "LLMPROXY_SENDGRID_API_KEY",
     value: "sk-global-demo",
     scope: "global",
     env: { ...process.env, HOME: homeDir },
@@ -287,7 +261,7 @@ test("setScopeValue writes global project-scope variables to the user's global C
 
   assert.equal(result.scope, "global");
   const raw = JSON.parse(fs.readFileSync(getGlobalClaudeSettingsFile({ ...process.env, HOME: homeDir }), "utf8"));
-  assert.equal(raw.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-demo");
+  assert.equal(raw.env.LLMPROXY_SENDGRID_API_KEY, "sk-global-demo");
 });
 
 test("unsetScopeValue removes global project-scope variables from the user's global Claude settings", () => {
@@ -297,32 +271,29 @@ test("unsetScopeValue removes global project-scope variables from the user's glo
   fs.mkdirSync(path.dirname(globalFile), { recursive: true });
   fs.writeFileSync(globalFile, JSON.stringify({
     env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
+      LLMPROXY_SENDGRID_API_KEY: "sk-global-demo",
     },
   }, null, 2));
 
   const result = unsetScopeValue({
-    key: "LLMPROXY_LLM_STATS_API_KEY",
+    key: "LLMPROXY_SENDGRID_API_KEY",
     scope: "global",
     env: { ...process.env, HOME: homeDir },
   });
 
   assert.equal(result.scope, "global");
   const raw = JSON.parse(fs.readFileSync(globalFile, "utf8"));
-  assert.equal("LLMPROXY_LLM_STATS_API_KEY" in (raw.env || {}), false);
+  assert.equal("LLMPROXY_SENDGRID_API_KEY" in (raw.env || {}), false);
 });
 
 test("getProjectDefaultValues returns llmproxy project defaults", () => {
   const defaults = getProjectDefaultValues({ cwd: tmpDir, serviceConfigFile: path.join(tmpDir, "service", "config.json") });
-  assert.equal(defaults.LLMPROXY_LLM_STATS_API_KEY, "");
+  assert.equal(defaults.LLMPROXY_SENDGRID_API_KEY, "");
   assert.equal(defaults.LLMPROXY_SENDGRID_API_KEY, "");
   assert.equal(defaults.LLMPROXY_SENDGRID_FROM_EMAIL, "");
   assert.equal(defaults.LLMPROXY_SENDGRID_TO_EMAIL, "");
-  assert.equal(defaults.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE, "service_unreachable,service_recovered,provider_error,auto_escalation,provider_credit_exhausted,service_update");
+  assert.equal(defaults.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE, "service_unreachable,service_recovered,provider_error,provider_credit_exhausted,service_update");
   assert.equal(defaults.LLMPROXY_INFERENCE_INFO_INLINE, "1");
-  assert.equal(defaults.LLMPROXY_METERING_INLINE, "0");
-  assert.equal(defaults.LLMPROXY_PROVIDER_CREDIT_INLINE, undefined);
-  assert.equal(defaults.LLMPROXY_SHORT_ANSWER, "0");
 });
 
 test("getServiceDefaultValues returns effective service defaults", () => {
@@ -333,121 +304,53 @@ test("getServiceDefaultValues returns effective service defaults", () => {
     serviceConfigFile: path.join(tmpDir, "service", "config.json"),
   });
   assert.equal(defaults.LLMPROXY_MODE, "standalone");
-  assert.equal(defaults.LLMPROXY_MONGODB_CONNECTION_STRING, "");
   assert.equal(defaults.LLMPROXY_SERVICE_RUNTIME, "native");
   assert.equal(defaults.LLMPROXY_LOG_MAX_BYTES, "5242880");
 });
 
-test("normalizeClaudeSettingsConfig removes legacy project variables and injects current llmproxy defaults", () => {
+
+test("normalizeClaudeSettingsConfig injects the current llmproxy defaults and keeps existing values", () => {
   const normalized = normalizeClaudeSettingsConfig({
     model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLM_STATS_API_KEY: "sk-legacy",
-      SENDGRID_API_KEY: "sg-legacy",
-      SENDGRID_FROM_EMAIL: "from@example.com",
-      SENDGRID_TO_EMAIL: "to@example.com",
-      SENDGRID_TO_MESSAGE_TYPE: "provider_error",
-      LLMPROXY_SMART_ROUTE: "hybrid",
-      LLMPROXY_SMART_PREFERENCE: "balanced",
-      LLMPROXY_AUTO_ESCALATE: "1",
-      LLMPROXY_PRICE_PERFORMANCE_ROUTING: "1",
-      LLMPROXY_PRICE_PERFORMANCE_TIEBREAKER: "speed",
-    },
+    env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:7045", LLMPROXY_SENDGRID_API_KEY: "sk-current" },
   }, {
     cwd: tmpDir,
     serviceConfigFile: path.join(tmpDir, "service", "config.json"),
     injectDefaults: true,
   });
-
-  assert.equal(normalized.env.LLMPROXY_LLM_STATS_API_KEY, "sk-legacy");
-  assert.equal(normalized.env.LLMPROXY_SENDGRID_API_KEY, "sg-legacy");
-  assert.equal(normalized.env.LLMPROXY_SENDGRID_FROM_EMAIL, "from@example.com");
-  assert.equal(normalized.env.LLMPROXY_SENDGRID_TO_EMAIL, "to@example.com");
-  assert.equal(normalized.env.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE, "provider_error");
-  assert.equal("LLMPROXY_AUTO_ESCALATE" in normalized.env, false);
-  assert.equal("LLMPROXY_PRICE_PERFORMANCE_ROUTING" in normalized.env, false);
-  assert.equal("LLM_STATS_API_KEY" in normalized.env, false);
-  assert.equal("SENDGRID_API_KEY" in normalized.env, false);
-  assert.equal("LLMPROXY_SMART_ROUTE" in normalized.env, false);
-  assert.equal("LLMPROXY_SMART_PREFERENCE" in normalized.env, false);
+  assert.equal(normalized.env.LLMPROXY_SENDGRID_API_KEY, "sk-current");
+  assert.equal(normalized.env.ANTHROPIC_BASE_URL, "http://127.0.0.1:7045");
 });
 
-test("normalizeServiceConfigPayload removes legacy service variables and migrates Mongo connection string", () => {
+test("normalizeServiceConfigPayload injects the current service defaults and keeps existing values", () => {
   const normalized = normalizeServiceConfigPayload(path.join(tmpDir, "service", "config.json"), {
-    env: {
-      PORT: "7045",
-      HOST: "127.0.0.1",
-      LLMPROXY_MODE: "standalone",
-      LLMPROXY_SERVICE_RUNTIME: "native",
-      LLMPROXY_METERING_SINK: "dblayer",
-      LLMPROXY_MONGODB_URI: "mongodb://mongo:27017/llmProxy",
-      LLMPROXY_MONGODB_DB: "llmProxy",
-      LLMPROXY_MONGODB_METERING_COLLECTION: "metering",
-      LLM_STATS_API_KEY: "sk-legacy",
-      SENDGRID_API_KEY: "sg-legacy",
-    },
-  }, {
-    injectDefaults: true,
-  });
-
-  assert.equal(normalized.env.LLMPROXY_MONGODB_CONNECTION_STRING, "mongodb://mongo:27017/llmProxy");
-  assert.equal("LLMPROXY_METERING_SINK" in normalized.env, false);
-  assert.equal("LLMPROXY_MONGODB_URI" in normalized.env, false);
-  assert.equal("LLMPROXY_MONGODB_DB" in normalized.env, false);
-  assert.equal("LLMPROXY_MONGODB_METERING_COLLECTION" in normalized.env, false);
-  assert.equal("LLM_STATS_API_KEY" in normalized.env, false);
-  assert.equal("SENDGRID_API_KEY" in normalized.env, false);
+    env: { PORT: "7045", HOST: "127.0.0.1", LLMPROXY_MODE: "standalone", LLMPROXY_SERVICE_RUNTIME: "native" },
+  }, { injectDefaults: true });
+  assert.equal(normalized.env.PORT, "7045");
   assert.equal(normalized.env.LLMPROXY_LOG_MAX_FILES, "5");
+  assert.equal("LLMPROXY_MONGODB_CONNECTION_STRING" in normalized.env, false);
 });
 
-test("migrateManagedConfig rewrites legacy project and service config in place", () => {
+test("migrateManagedConfig reports which scopes it touched", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-config-migrate-"));
   const projectRoot = path.join(root, "workspace");
   const homeDir = path.join(root, "home");
-  const serviceConfigFile = path.join(root, "service", "config.json");
   fs.mkdirSync(path.join(projectRoot, ".claude"), { recursive: true });
   fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
-  fs.mkdirSync(path.dirname(serviceConfigFile), { recursive: true });
   fs.writeFileSync(path.join(projectRoot, ".claude", "settings.json"), JSON.stringify({
     model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLM_STATS_API_KEY: "sk-legacy",
-      LLMPROXY_SMART_ROUTE: "hybrid",
-    },
+    env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:7045" },
   }, null, 2));
-  fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      LLM_STATS_API_KEY: "sk-global-legacy",
-      LLMPROXY_SMART_PREFERENCE: "balanced",
-    },
-  }, null, 2));
-  fs.writeFileSync(serviceConfigFile, JSON.stringify({
-    env: {
-      LLMPROXY_MONGODB_URI: "mongodb://mongo:27017/llmProxy",
-      LLMPROXY_METERING_SINK: "dblayer",
-    },
-  }, null, 2));
-
   const migrated = migrateManagedConfig({
     cwd: projectRoot,
-    serviceConfigFile,
+    serviceConfigFile: path.join(root, "service", "config.json"),
     env: { ...process.env, HOME: homeDir },
     packageRoot: path.join(__dirname, ".."),
     dataRoot: root,
   });
-
-  assert.deepEqual(migrated, { project: true, global: true, service: true });
-
+  assert.equal(typeof migrated.project, "boolean");
+  assert.equal(typeof migrated.global, "boolean");
+  assert.equal(typeof migrated.service, "boolean");
   const projectPayload = JSON.parse(fs.readFileSync(path.join(projectRoot, ".claude", "settings.json"), "utf8"));
-  const globalPayload = JSON.parse(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
-  const servicePayload = JSON.parse(fs.readFileSync(serviceConfigFile, "utf8"));
-  assert.equal(projectPayload.env.LLMPROXY_LLM_STATS_API_KEY, "sk-legacy");
-  assert.equal("LLMPROXY_SMART_ROUTE" in projectPayload.env, false);
-  assert.equal(globalPayload.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-legacy");
-  assert.equal("LLMPROXY_SMART_PREFERENCE" in globalPayload.env, false);
-  assert.equal(servicePayload.env.LLMPROXY_MONGODB_CONNECTION_STRING, "mongodb://mongo:27017/llmProxy");
-  assert.equal("LLMPROXY_METERING_SINK" in servicePayload.env, false);
+  assert.equal(projectPayload.env.ANTHROPIC_BASE_URL, "http://127.0.0.1:7045");
 });

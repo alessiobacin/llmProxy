@@ -91,7 +91,7 @@ test("/v1/chat/completions non-streaming returns the full OpenAI contract shape"
   });
 });
 
-test("/v1/chat/completions accepts the qualified provider:model from GET /v1/models", async () => {
+test("/v1/chat/completions accepts the account id from GET /v1/models and still the legacy provider:model", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-oai-qualified-"));
   const calls = [];
   const app = makeApp(tempRoot, async (url, opts) => {
@@ -110,28 +110,32 @@ test("/v1/chat/completions accepts the qualified provider:model from GET /v1/mod
   });
 
   await withServer(app, async (baseUrl) => {
-    // The catalog exposed by GET /v1/models lists qualified ids like
-    // "openai:gpt-4o-mini"; the chat endpoint must route them.
+    // The catalog exposed by GET /v1/models lists one entry per account
+    // ("<model>@<account id>"); the chat endpoint must route it.
     const modelsRes = await fetch(`${baseUrl}/v1/models`);
     assert.equal(modelsRes.status, 200);
     const catalog = await modelsRes.json();
     assert.equal(catalog.object, "list");
-    assert.ok(catalog.data.some((m) => m.id === "openai:gpt-4o-mini"), "catalog exposes qualified model id");
+    assert.ok(catalog.data.some((m) => m.id === "gpt-4o-mini@openai"), "catalog exposes the account entry");
 
-    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: "openai:gpt-4o-mini",
-        messages: [{ role: "user", content: "hi" }],
-        max_tokens: 20,
-      }),
-    });
-    assert.equal(res.status, 200);
-    const body = await res.json();
-    assert.equal(body.choices[0].finish_reason, "stop");
-    // The request reached the provider with the bare model name.
-    assert.ok(calls.length >= 1, "provider received a request");
+    for (const model of ["gpt-4o-mini@openai", "openai:gpt-4o-mini"]) {
+      const before = calls.length;
+      const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: "hi" }],
+          max_tokens: 20,
+        }),
+      });
+      assert.equal(res.status, 200, model);
+      const body = await res.json();
+      assert.equal(body.choices[0].finish_reason, "stop");
+      // The request reached the provider with the bare model name.
+      assert.equal(calls.length, before + 1, `provider received a request for ${model}`);
+      assert.equal(calls[calls.length - 1].model, "gpt-4o-mini");
+    }
   });
 });
 

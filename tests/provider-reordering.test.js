@@ -115,6 +115,36 @@ test("computeProviderScores: speed measures real probe latency in ms", async () 
   assert.ok(typeof scores.get("p1").speed === "number" && scores.get("p1").speed >= 5);
 });
 
+test("computeProviderScores: speed uses the median of successful probes", async () => {
+  const latencies = [10, 100, 30];
+  let elapsed = 0;
+  let index = 0;
+  const probeFn = async () => {
+    elapsed += latencies[index++];
+    return { ok: true };
+  };
+  const providers = [{ id: "p1", provider: "deepseek", default_model: "deepseek-chat" }];
+  const scores = await computeProviderScores(providers, ["speed"], {
+    probeFn,
+    speedSamples: 3,
+    nowFn: () => elapsed,
+  });
+  assert.equal(index, 3);
+  assert.equal(scores.get("p1").speed, 30);
+});
+
+test("computeProviderScores reports probe failures without persisting provider response text", async () => {
+  const warnings = [];
+  const providers = [{ id: "p1", provider: "deepseek", default_model: "deepseek-chat" }];
+  const scores = await computeProviderScores(providers, ["speed"], {
+    speedSamples: 2,
+    probeFn: async () => ({ ok: false, error: "provider response includes private details" }),
+    onProbeError: (error) => warnings.push(error.message),
+  });
+  assert.equal(scores.get("p1").speed, null);
+  assert.deepEqual(warnings, ["speed probe p1: 2/2 samples failed (probe-error)"]);
+});
+
 test("buildDefaultProbeFn aborts a stuck provider probe instead of hanging forever", async () => {
   const originalTimeout = AbortSignal.timeout;
   AbortSignal.timeout = () => {
@@ -266,6 +296,17 @@ test("rankProvidersByCriteria treats missing data as worst on that criterion, ra
   assert.deepEqual(ranked.map((p) => p.id), ["c", "a", "b"]);
 });
 
+test("rankProvidersByCriteria ranks missing power after valid power scores", () => {
+  const providers = [{ id: "missing" }, { id: "lower" }, { id: "higher" }];
+  const scores = new Map([
+    ["missing", { power: null }],
+    ["lower", { power: 30 }],
+    ["higher", { power: 80 }],
+  ]);
+  const ranked = rankProvidersByCriteria(providers, ["power"], scores);
+  assert.deepEqual(ranked.map((provider) => provider.id), ["higher", "lower", "missing"]);
+});
+
 test("rankProvidersByCriteria preserves original relative order on a full tie (stable stabilizer)", () => {
   const providers = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const scores = new Map([
@@ -376,6 +417,41 @@ test("createProviderReordering.start does nothing when no criteria are configure
   reordering.stop();
 });
 
+test("createProviderReordering.configure starts, updates, and disables the timer", async () => {
+  const tmpFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-reorder-")), "store.json");
+  let cycles = 0;
+  const tokenStore = {
+    listProviders: () => { cycles += 1; return []; },
+    setProviderOrder: () => {},
+  };
+  const reordering = createProviderReordering({ tokenStore, filePath: tmpFile });
+
+  assert.equal(reordering.configure({ LLMPROXY_REORDERING: "price", LLMPROXY_REORDERING_MINUTES: "60" }), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(cycles, 1, "enabling reordering runs a cycle immediately");
+  assert.equal(reordering.isRunning(), true);
+
+  assert.equal(reordering.configure({ LLMPROXY_REORDERING: "" }), false);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(cycles, 1, "disabling reordering clears the timer");
+  assert.equal(reordering.isRunning(), false);
+});
+
+test("createProviderReordering reports scheduled cycle failures", async () => {
+  const tmpFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-reorder-")), "store.json");
+  let reportedError = null;
+  const reordering = createProviderReordering({
+    tokenStore: { listProviders: () => { throw new Error("provider store unavailable"); } },
+    filePath: tmpFile,
+    onError: (error) => { reportedError = error; },
+  });
+
+  reordering.start(null, { LLMPROXY_REORDERING: "price", LLMPROXY_REORDERING_MINUTES: "60" });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.match(reportedError?.message || "", /provider store unavailable/);
+  reordering.stop();
+});
+
 test("buildDefaultProbeFn returns ok:false for a provider with no known probe endpoint", async () => {
   const probeFn = buildDefaultProbeFn();
   const result = await probeFn({ provider: { provider: "totally-unknown-kind" }, model: "m", fetchFn: async () => ({ ok: true }) });
@@ -389,4 +465,23 @@ test("buildDefaultProbeFn issues a POST to the mapped endpoint for a known provi
   const result = await probeFn({ provider: { provider: "deepseek", access_token: "t" }, model: "deepseek-chat", fetchFn });
   assert.equal(result.ok, true);
   assert.equal(calledUrl, "https://api.deepseek.com/v1/chat/completions");
+});
+
+test("buildDefaultProbeFn uses the model-native endpoint and minimal request for OpenCode Go", async () => {
+  const probeFn = buildDefaultProbeFn();
+  let call = null;
+  const result = await probeFn({
+    provider: { provider: "opencode-go", access_token: "test-key" },
+    model: "minimax-m3",
+    fetchFn: async (url, options = {}) => {
+      call = { url, options, body: JSON.parse(options.body) };
+      return { ok: true, status: 200 };
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(call.url, "https://opencode.ai/zen/go/v1/messages");
+  assert.equal(call.body.model, "minimax-m3");
+  assert.equal(call.body.max_tokens, 1);
+  assert.equal(call.options.headers["x-api-key"], "test-key");
 });

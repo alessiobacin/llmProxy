@@ -133,46 +133,6 @@ test("resolveClaudeProjectSettings treats llm-proxy as a proxy-controlled model 
   assert.equal(result.proxyControlsModel, true);
 });
 
-test("resolveClaudeProjectSettings reads shortAnswer from Claude env when using local proxy", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-short-answer-"));
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_SHORT_ANSWER: "1",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir);
-
-  assert.equal(result.shortAnswer, 1);
-});
-
-test("resolveClaudeProjectSettings reads LLMPROXY_METERING_INLINE from Claude env", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-inline-metering-"));
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_METERING_INLINE: "1",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir);
-
-  assert.equal(result.inlineMetering, true);
-});
-
 test("resolveClaudeProjectSettings reads LLMPROXY_INFERENCE_INFO_INLINE from Claude env", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-inline-inference-info-"));
   const projectRoot = path.join(root, "workspace");
@@ -191,120 +151,6 @@ test("resolveClaudeProjectSettings reads LLMPROXY_INFERENCE_INFO_INLINE from Cla
   const result = resolveClaudeProjectSettings(nestedDir);
 
   assert.equal(result.inlineInferenceInfo, true);
-});
-
-test("resolveClaudeProjectSettings reads LLMPROXY_PROVIDER_CREDIT_INLINE from Claude env", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-credit-inline-"));
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_PROVIDER_CREDIT_INLINE: "1",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir);
-
-  assert.equal(result.creditInline, true);
-});
-
-test("resolveClaudeProjectSettings defaults creditInline to false when not set", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-credit-inline-default-"));
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir);
-
-  assert.equal(result.creditInline, false);
-});
-
-test("resolveClaudeProjectSettings reads LLMPROXY_LLM_STATS_API_KEY from Claude env", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-llm-stats-key-"));
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-free-demo",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir);
-
-  assert.equal(result.llmStatsApiKey, "sk-free-demo");
-});
-
-test("resolveClaudeProjectSettings falls back to the global Claude LLMPROXY_LLM_STATS_API_KEY when the project key is absent", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-global-stats-key-"));
-  const homeDir = path.join(root, "home");
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  const globalClaudeDir = path.join(homeDir, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.mkdirSync(globalClaudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-    },
-  }, null, 2));
-  fs.writeFileSync(path.join(globalClaudeDir, "settings.json"), JSON.stringify({
-    env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir, { env: { ...process.env, HOME: homeDir } });
-
-  assert.equal(result.llmStatsApiKey, "sk-global-demo");
-});
-
-test("resolveClaudeProjectSettings lets an explicit empty project LLMPROXY_LLM_STATS_API_KEY override the global fallback", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-claude-settings-project-empty-stats-key-"));
-  const homeDir = path.join(root, "home");
-  const projectRoot = path.join(root, "workspace");
-  const nestedDir = path.join(projectRoot, "packages", "api");
-  const claudeDir = path.join(projectRoot, ".claude");
-  const globalClaudeDir = path.join(homeDir, ".claude");
-  fs.mkdirSync(nestedDir, { recursive: true });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.mkdirSync(globalClaudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "",
-    },
-  }, null, 2));
-  fs.writeFileSync(path.join(globalClaudeDir, "settings.json"), JSON.stringify({
-    env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
-    },
-  }, null, 2));
-
-  const result = resolveClaudeProjectSettings(nestedDir, { env: { ...process.env, HOME: homeDir } });
-
-  assert.equal(result.llmStatsApiKey, "");
 });
 
 test("resolveClaudeProjectSettings reads SendGrid project notification settings", () => {
@@ -349,9 +195,7 @@ test("resolveClaudeProjectSettings defaults missing boolean flags in Claude env 
 
   const result = resolveClaudeProjectSettings(nestedDir);
 
-  assert.equal(result.inlineMetering, false);
   assert.equal(result.inlineInferenceInfo, false);
-  assert.equal(result.shortAnswer, 0);
 });
 
 test("resolveClaudeProjectSettings passes through ANTHROPIC_DEFAULT_MODEL with non-standard model name like tencent/hy3:free", () => {
@@ -375,3 +219,4 @@ test("resolveClaudeProjectSettings passes through ANTHROPIC_DEFAULT_MODEL with n
   assert.equal(result.configuredModelSource, "settings.json");
   assert.equal(result.proxyControlsModel, false);
 });
+

@@ -3,6 +3,9 @@
 // eventually be governed by auth-gateway and runtime injection.
 // File persistence is injected for testability and future replacement.
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const providerGroups: any = require("../../../provider-groups");
+
 const DEFAULT_PROVIDER_ID = "default";
 const DEFAULT_PROVIDER_NAME = "Default GitHub Copilot";
 
@@ -23,6 +26,7 @@ interface ProviderToken {
   proxy_api_key?: string;
   proxy_rotation?: boolean;
   proxy_order?: string[];
+  group?: string;
   created_at: number;
   updated_at: number;
 }
@@ -45,7 +49,7 @@ interface TokenStore {
   moveProvider: (providerId: string, position: number) => ProviderToken[];
   clearProvider: (providerId: string) => ProviderToken[] | null;
   renameProvider: (providerId: string, nextName: string) => ProviderToken;
-  updateProvider: (providerId: string, patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model">>) => ProviderToken;
+  updateProvider: (providerId: string, patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "group">> & { group?: string | null }) => ProviderToken;
   getAccessToken: (providerId?: string) => string | null;
   getProviderOrder: () => string[];
 }
@@ -176,6 +180,10 @@ function normalizeProvider(provider: Record<string, unknown> | null | undefined,
     token.proxy_order = provider.proxy_order
       .map((entry) => String(entry || "").trim())
       .filter((entry) => entry.length > 0);
+  }
+  const group = providerGroups.normalizeGroupName(provider?.group);
+  if (group) {
+    token.group = group;
   }
   if (typeof provider?.coding_score === "number" && Number.isFinite(provider.coding_score)) {
     token.coding_score = provider.coding_score;
@@ -361,7 +369,7 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
 
   function updateProvider(
     providerId: string,
-    patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order">>,
+    patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order">> & { group?: string | null },
   ): ProviderToken {
     const targetId = normalizeProviderId(providerId);
     if (!targetId) throw new Error("Provider id richiesto");
@@ -369,6 +377,7 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
     if (!existing) throw new Error(`Provider non trovato: ${targetId}`);
 
     const normalizedPatch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order">> = {};
+    let groupPatch: { value: string | null } | null = null;
     if (patch && Object.prototype.hasOwnProperty.call(patch, "name")) {
       const newName = String(patch.name ?? "").trim();
       if (!newName) throw new Error("Provider name non valido");
@@ -401,7 +410,20 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
         .filter((entry) => entry.length > 0);
     }
 
-    if (Object.keys(normalizedPatch).length === 0) {
+    if (patch && Object.prototype.hasOwnProperty.call(patch, "group")) {
+      const rawGroup = patch.group === null || patch.group === undefined ? "" : String(patch.group).trim();
+      if (!rawGroup) {
+        groupPatch = { value: null };
+      } else {
+        const normalizedGroup = providerGroups.normalizeGroupName(rawGroup);
+        if (!normalizedGroup || normalizedGroup.startsWith(providerGroups.GROUP_PREFIX)) {
+          throw new Error(`Nome gruppo non valido: '${rawGroup}'`);
+        }
+        groupPatch = { value: normalizedGroup };
+      }
+    }
+
+    if (Object.keys(normalizedPatch).length === 0 && !groupPatch) {
       return existing;
     }
 
@@ -414,6 +436,10 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
       if (normalizedPatch.proxy_rotation !== undefined) merged.proxy_rotation = normalizedPatch.proxy_rotation;
       if (normalizedPatch.proxy_order !== undefined) merged.proxy_order = normalizedPatch.proxy_order;
       if (normalizedPatch.name) merged.name = normalizedPatch.name;
+      if (groupPatch) {
+        if (groupPatch.value === null) delete merged.group;
+        else merged.group = groupPatch.value;
+      }
       registry.providers[idx] = merged;
       persistRegistry(registry);
       return registry.providers[idx]!;

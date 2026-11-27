@@ -278,3 +278,28 @@ test("request logger does not throw when request JSONL is not writable", () => {
     console.error = originalConsoleError;
   }
 });
+
+test("request logger records a non-sensitive shape of the request when given", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-logs-shape-"));
+  const logger = createRequestLogger({ logsDir: root, retentionDays: 7, nowFn: () => new Date("2026-03-26T10:00:00.000Z").getTime() });
+  const shape = { maxTokens: 1024, toolCount: 1, toolChoice: "function:test_tool", reasoningEffort: "high", messageCount: 2 };
+  logger.logIncomingRequest({ requestId: "req_shape", requestedModel: "llmproxy", stream: true, requestShape: shape });
+  logger.logIncomingRequest({ requestId: "req_plain", requestedModel: "llmproxy", stream: false });
+  const lines = fs.readFileSync(path.join(root, fs.readdirSync(root)[0]), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(lines[0].requestShape, shape);
+  assert.equal(lines[1].requestShape, null);
+});
+
+test("describeRequestShape summarises tools, token limit and reasoning without leaking content", () => {
+  const { describeRequestShape } = require("../lib/logger");
+  const shape = describeRequestShape({
+    model: "llmproxy", max_tokens: 1024, reasoning_effort: "high", stream: true,
+    tools: [{ type: "function", function: { name: "test_tool", parameters: {} } }],
+    tool_choice: { type: "function", function: { name: "test_tool" } },
+    messages: [{ role: "system", content: "SECRET PROMPT" }, { role: "user", content: "hello" }],
+  });
+  assert.deepEqual(shape, { maxTokens: 1024, toolCount: 1, toolChoice: "function:test_tool", reasoningEffort: "high", messageCount: 2, stream: true });
+  assert.ok(!JSON.stringify(shape).includes("SECRET"));
+  assert.equal(describeRequestShape({ tool_choice: "required" }).toolChoice, "required");
+  assert.equal(describeRequestShape(null), null);
+});

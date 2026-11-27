@@ -233,7 +233,7 @@ test("GET /v1/models includes the virtual llmproxy model and routed provider mod
     const body = await res.json();
     const slugs = body.data.map((m) => m.slug);
     assert.ok(slugs.includes("llmproxy"), `virtual llmproxy listed (got ${JSON.stringify(slugs)})`);
-    assert.ok(slugs.includes("openai:gpt-4o-mini"), "routed provider model listed from tokenStore");
+    assert.ok(slugs.includes("gpt-4o-mini@openai"), "routed account listed from tokenStore");
   });
 });
 

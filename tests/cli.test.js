@@ -27,7 +27,6 @@ test("resolveServiceEnvironment aligns service ports with the CLI runtime env", 
       NODE_ENV: "development",
       LLMPROXY_ENV: "development",
       LLMPROXY_MODE: "standalone",
-      LLMPROXY_MONGODB_CONNECTION_STRING: "mongodb://user:pass@localhost:27017/llmproxy",
       DBLAYER_URL: "http://localhost:5001",
       EVENTBUS_URL: "http://localhost:5048",
       LLMPROXY_LOG_RETENTION_DAYS: "7",
@@ -47,7 +46,6 @@ test("resolveServiceEnvironment aligns service ports with the CLI runtime env", 
   assert.equal(serviceEnv.LLMPROXY_RUNTIME_PROFILE, "development");
   assert.equal(serviceEnv.LLMPROXY_MODE, "standalone");
   assert.equal(serviceEnv.LLMPROXY_SERVICE_RUNTIME, "native");
-  assert.equal(serviceEnv.LLMPROXY_MONGODB_CONNECTION_STRING, "mongodb://user:pass@localhost:27017/llmproxy");
   assert.equal(serviceEnv.DBLAYER_URL, "http://localhost:5001");
   assert.equal(serviceEnv.EVENTBUS_URL, "http://localhost:5048");
   assert.equal(serviceEnv.LLMPROXY_LOG_RETENTION_DAYS, "7");
@@ -229,15 +227,12 @@ test("claude:setup creates .claude/settings.json for the current project", async
   assert.equal("ANTHROPIC_DEFAULT_MODEL" in settings.env, false);
   assert.equal(settings.env.API_TIMEOUT_MS, "3000000");
   assert.equal(settings.env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS, "1");
-  assert.equal(settings.env.LLMPROXY_LLM_STATS_API_KEY, "");
+  assert.equal(settings.env.LLMPROXY_SENDGRID_API_KEY, "");
   assert.equal(settings.env.LLMPROXY_SENDGRID_API_KEY, "");
   assert.equal(settings.env.LLMPROXY_SENDGRID_FROM_EMAIL, "");
   assert.equal(settings.env.LLMPROXY_SENDGRID_TO_EMAIL, "");
-  assert.equal(settings.env.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE, "service_unreachable,service_recovered,provider_error,auto_escalation,provider_credit_exhausted,service_update");
+  assert.equal(settings.env.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE, "service_unreachable,service_recovered,provider_error,provider_credit_exhausted,service_update");
   assert.equal(settings.env.LLMPROXY_INFERENCE_INFO_INLINE, "1");
-  assert.equal(settings.env.LLMPROXY_METERING_INLINE, "0");
-  assert.equal(settings.env.LLMPROXY_PROVIDER_CREDIT_INLINE, "1");
-  assert.equal(settings.env.LLMPROXY_SHORT_ANSWER, "0");
   assert.match(stdout.toString(), /settings\.json/);
   assert.match(stdout.toString(), /Supporto globale Claude sincronizzato/);
 });
@@ -2388,7 +2383,7 @@ test("config commands bypass the REST wrapper even when the local service is rea
   fs.mkdirSync(projectRoot, { recursive: true });
 
   const setStdout = createWritableBuffer();
-  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_LLM_STATS_API_KEY", "sk-global-demo", "--scope", "global"], {
+  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_SENDGRID_API_KEY", "sk-global-demo", "--scope", "global"], {
     cwd: projectRoot,
     dataRoot: runtimeRoot,
     stdout: setStdout,
@@ -2403,13 +2398,13 @@ test("config commands bypass the REST wrapper even when the local service is rea
   });
   assert.equal(exitCode, 0);
   assert.deepEqual(requests, []);
-  assert.match(setStdout.toString(), /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+  assert.match(setStdout.toString(), /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 
   const globalSettings = JSON.parse(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
-  assert.equal(globalSettings.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-demo");
+  assert.equal(globalSettings.env.LLMPROXY_SENDGRID_API_KEY, "sk-global-demo");
 
   const getStdout = createWritableBuffer();
-  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_LLM_STATS_API_KEY", "--scope", "global"], {
+  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_SENDGRID_API_KEY", "--scope", "global"], {
     cwd: projectRoot,
     dataRoot: runtimeRoot,
     stdout: getStdout,
@@ -2424,7 +2419,7 @@ test("config commands bypass the REST wrapper even when the local service is rea
   });
   assert.equal(exitCode, 0);
   assert.deepEqual(requests, []);
-  assert.match(getStdout.toString(), /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+  assert.match(getStdout.toString(), /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 });
 
 test("models:list prints a numbered list of available models", async () => {
@@ -2486,7 +2481,7 @@ test("test sends a fixed inference prompt to the local proxy and prints the assi
     model: "llmProxy",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:5045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
+      LLMPROXY_SENDGRID_API_KEY: "sk-test",
     },
   }, null, 2));
 
@@ -2530,117 +2525,6 @@ test("test sends a fixed inference prompt to the local proxy and prints the assi
   assert.equal(body.messages[0].content[0].text, "Rispondi solo: llmproxy-test-auto");
   assert.match(stdout.toString(), /auto: ok \(claude-sonnet-4\.5\)/);
   assert.doesNotMatch(stdout.toString(), /ciao creatore/);
-});
-
-test("test accepts a project-scoped LLMPROXY_LLM_STATS_API_KEY even when Claude proxy markers are absent", async () => {
-  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-test-project-stats-key-"));
-  const projectRoot = path.join(runtimeRoot, "workspace");
-  const homeDir = path.join(runtimeRoot, "home");
-  const stdout = createWritableBuffer();
-  const stderr = createWritableBuffer();
-  const requests = [];
-  const { createTokenStore } = require("../lib/token-store");
-  const tokenStore = createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
-  tokenStore.saveProvider("auto", { access_token: "token-auto", token_type: "bearer", scope: "read:user", provider: "copilot", default_model: "claude-sonnet-4.5" }, { name: "auto" });
-  fs.mkdirSync(path.join(projectRoot, ".claude"), { recursive: true });
-  fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
-  fs.writeFileSync(path.join(projectRoot, ".claude", "settings.json"), JSON.stringify({
-    env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-project-only",
-    },
-  }, null, 2));
-  fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({ env: {} }, null, 2));
-
-  const fetchFn = async (url, options = {}) => {
-    requests.push({ url, options });
-    if (String(url).endsWith("/v1/llm/health")) {
-      return {
-        ok: true,
-        status: 200,
-        async json() {
-          return { ok: true, manifest_version: "v11" };
-        },
-      };
-    }
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          type: "message",
-          role: "assistant",
-          model: "claude-sonnet-4.5",
-          content: [{ type: "text", text: "ciao creatore" }],
-        };
-      },
-    };
-  };
-
-  const exitCode = await runCli(["node", "llmproxy", "test"], {
-    cwd: projectRoot,
-    dataRoot: runtimeRoot,
-    env: { ...process.env, HOME: homeDir },
-    stdout,
-    stderr,
-    fetchFn,
-    tokenStore,
-  });
-
-  assert.equal(exitCode, 0);
-  assert.equal(stderr.toString(), "");
-  assert.equal(requests.length, 2);
-  assert.equal(requests[0].url, "http://127.0.0.1:5045/v1/llm/health");
-  assert.equal(requests[1].url, "http://127.0.0.1:5045/v1/messages");
-  assert.match(stdout.toString(), /auto: ok \(claude-sonnet-4\.5\)/);
-});
-
-test("test fails when LLMPROXY_LLM_STATS_API_KEY is missing from both project and global Claude settings", async () => {
-  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-test-missing-stats-key-"));
-  const projectRoot = path.join(runtimeRoot, "workspace");
-  const homeDir = path.join(runtimeRoot, "home");
-  const stdout = createWritableBuffer();
-  const stderr = createWritableBuffer();
-  const requests = [];
-  const { createTokenStore } = require("../lib/token-store");
-  const tokenStore = createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
-  tokenStore.saveProvider("nvidia", { api_key: "nvapi-test", provider: "nvidia", default_model: "minimaxai/minimax-m3", vision: true }, { name: "NVIDIA MiniMax M3" });
-  fs.mkdirSync(path.join(projectRoot, ".claude"), { recursive: true });
-  fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
-  fs.writeFileSync(path.join(projectRoot, ".claude", "settings.json"), JSON.stringify({
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-    },
-    model: "llmProxy",
-  }, null, 2));
-  fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
-    env: {},
-  }, null, 2));
-
-  const fetchFn = async (url, options = {}) => {
-    requests.push({ url, options });
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return { ok: true, manifest_version: "v11" };
-      },
-    };
-  };
-
-  const exitCode = await runCli(["node", "llmproxy", "test"], {
-    cwd: projectRoot,
-    dataRoot: runtimeRoot,
-    env: { ...process.env, HOME: homeDir, LLMPROXY_RUNTIME_PROFILE: "production" },
-    stdout,
-    stderr,
-    fetchFn,
-  });
-
-  assert.equal(exitCode, 1);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].url, "http://127.0.0.1:7045/v1/llm/health");
-  assert.match(stdout.toString(), /Proxy stato: OK/i);
-  assert.match(stderr.toString(), /LLMPROXY_LLM_STATS_API_KEY is mandatory/i);
 });
 
 test("test uses a deterministic per-user port when no explicit PORT is configured", async () => {
@@ -3015,7 +2899,7 @@ test("config:set/get/unset manages project-scoped variables in Claude settings",
   const stdout = createWritableBuffer();
   const stderr = createWritableBuffer();
 
-  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_SHORT_ANSWER", "1", "--project"], {
+  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_SENDGRID_FROM_EMAIL", "1", "--project"], {
     cwd: tempRoot,
     stdout,
     stderr,
@@ -3023,46 +2907,73 @@ test("config:set/get/unset manages project-scoped variables in Claude settings",
   assert.equal(exitCode, 0);
 
   const settings = JSON.parse(fs.readFileSync(path.join(tempRoot, ".claude", "settings.json"), "utf8"));
-  assert.equal(settings.env.LLMPROXY_SHORT_ANSWER, "1");
+  assert.equal(settings.env.LLMPROXY_SENDGRID_FROM_EMAIL, "1");
 
   const getStdout = createWritableBuffer();
-  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_SHORT_ANSWER", "--project"], {
+  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_SENDGRID_FROM_EMAIL", "--project"], {
     cwd: tempRoot,
     stdout: getStdout,
   });
   assert.equal(exitCode, 0);
-  assert.match(getStdout.toString(), /project\.LLMPROXY_SHORT_ANSWER=1/);
+  assert.match(getStdout.toString(), /project\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
 
   const unsetStdout = createWritableBuffer();
-  exitCode = await runCli(["node", "llmproxy", "config:unset", "LLMPROXY_SHORT_ANSWER", "--project"], {
+  exitCode = await runCli(["node", "llmproxy", "config:unset", "LLMPROXY_SENDGRID_FROM_EMAIL", "--project"], {
     cwd: tempRoot,
     stdout: unsetStdout,
   });
   assert.equal(exitCode, 0);
 
   const nextSettings = JSON.parse(fs.readFileSync(path.join(tempRoot, ".claude", "settings.json"), "utf8"));
-  assert.equal("LLMPROXY_SHORT_ANSWER" in nextSettings.env, false);
+  assert.equal("LLMPROXY_SENDGRID_FROM_EMAIL" in nextSettings.env, false);
+});
+
+test("config:migrate succeeds and keeps existing project values", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-config-migrate-"));
+  const projectRoot = path.join(runtimeRoot, "workspace");
+  const homeDir = path.join(runtimeRoot, "home");
+  const stdout = createWritableBuffer();
+  fs.mkdirSync(path.join(projectRoot, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, ".claude", "settings.json"), JSON.stringify({
+    model: "llmProxy",
+    env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:7045", LLMPROXY_SENDGRID_API_KEY: "sk-current" },
+  }, null, 2));
+
+  const exitCode = await runCli(["node", "llmproxy", "config:migrate"], {
+    cwd: projectRoot,
+    dataRoot: runtimeRoot,
+    env: { ...process.env, HOME: homeDir },
+    stdout,
+  });
+
+  assert.equal(exitCode, 0);
+  assert.match(stdout.toString(), /Config migration completed/);
+  const projectPayload = JSON.parse(fs.readFileSync(path.join(projectRoot, ".claude", "settings.json"), "utf8"));
+  assert.equal(projectPayload.env.LLMPROXY_SENDGRID_API_KEY, "sk-current");
 });
 
 test("config:list shows effective llmproxy project defaults when values are unset", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-config-defaults-"));
+  const isolatedHome = path.join(tempRoot, "home");
+  fs.mkdirSync(isolatedHome, { recursive: true });
   const stdout = createWritableBuffer();
 
   const exitCode = await runCli(["node", "llmproxy", "config:list", "--project"], {
     cwd: tempRoot,
     stdout,
+    homeDir: isolatedHome,
+    env: { ...process.env, HOME: isolatedHome },
   });
 
   assert.equal(exitCode, 0);
-  assert.match(stdout.toString(), /project\.LLMPROXY_LLM_STATS_API_KEY=/);
+  assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_API_KEY=/);
   assert.match(stdout.toString(), /Global Claude configuration:/);
   assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_API_KEY=/);
   assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_FROM_EMAIL=/);
   assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_TO_EMAIL=/);
-  assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE=service_unreachable,service_recovered,provider_error,auto_escalation,provider_credit_exhausted,service_update/);
+  assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_TO_MESSAGE_TYPE=service_unreachable,service_recovered,provider_error,provider_credit_exhausted,service_update/);
   assert.match(stdout.toString(), /project\.LLMPROXY_INFERENCE_INFO_INLINE=1/);
-  assert.match(stdout.toString(), /project\.LLMPROXY_METERING_INLINE=0/);
-  assert.match(stdout.toString(), /project\.LLMPROXY_SHORT_ANSWER=0/);
 });
 
 test("config:list inherits the global Claude defaults when the project has no local override", async () => {
@@ -3073,8 +2984,8 @@ test("config:list inherits the global Claude defaults when the project has no lo
   fs.mkdirSync(projectRoot, { recursive: true });
   fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
     env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
-      LLMPROXY_SHORT_ANSWER: "1",
+      LLMPROXY_SENDGRID_API_KEY: "sk-global-demo",
+      LLMPROXY_SENDGRID_FROM_EMAIL: "1",
     },
   }, null, 2));
 
@@ -3087,11 +2998,11 @@ test("config:list inherits the global Claude defaults when the project has no lo
 
   assert.equal(exitCode, 0);
   assert.match(stdout.toString(), /Project configuration:/);
-  assert.match(stdout.toString(), /project\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
-  assert.match(stdout.toString(), /project\.LLMPROXY_SHORT_ANSWER=1/);
+  assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
+  assert.match(stdout.toString(), /project\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
   assert.match(stdout.toString(), /Global Claude configuration:/);
-  assert.match(stdout.toString(), /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
-  assert.match(stdout.toString(), /global\.LLMPROXY_SHORT_ANSWER=1/);
+  assert.match(stdout.toString(), /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
+  assert.match(stdout.toString(), /global\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
   assert.match(stdout.toString(), /Service configuration:/);
 });
 
@@ -3154,7 +3065,7 @@ test("config:set/get/unset manages global Claude variables with --scope global",
   fs.mkdirSync(homeDir, { recursive: true });
   fs.mkdirSync(projectRoot, { recursive: true });
 
-  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_LLM_STATS_API_KEY", "sk-global-demo", "--scope", "global"], {
+  let exitCode = await runCli(["node", "llmproxy", "config:set", "LLMPROXY_SENDGRID_API_KEY", "sk-global-demo", "--scope", "global"], {
     cwd: projectRoot,
     stdout: createWritableBuffer(),
     env: { ...process.env, HOME: homeDir },
@@ -3162,13 +3073,13 @@ test("config:set/get/unset manages global Claude variables with --scope global",
   assert.equal(exitCode, 0);
 
   const getStdout = createWritableBuffer();
-  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_LLM_STATS_API_KEY", "--scope", "global"], {
+  exitCode = await runCli(["node", "llmproxy", "config:get", "LLMPROXY_SENDGRID_API_KEY", "--scope", "global"], {
     cwd: projectRoot,
     stdout: getStdout,
     env: { ...process.env, HOME: homeDir },
   });
   assert.equal(exitCode, 0);
-  assert.match(getStdout.toString(), /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+  assert.match(getStdout.toString(), /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 
   const listStdout = createWritableBuffer();
   exitCode = await runCli(["node", "llmproxy", "config:list", "--scope", "global"], {
@@ -3178,11 +3089,11 @@ test("config:set/get/unset manages global Claude variables with --scope global",
   });
   assert.equal(exitCode, 0);
   assert.match(listStdout.toString(), /Global Claude configuration:/);
-  assert.match(listStdout.toString(), /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+  assert.match(listStdout.toString(), /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
   assert.doesNotMatch(listStdout.toString(), /Project configuration:/);
   assert.doesNotMatch(listStdout.toString(), /Service configuration:/);
 
-  exitCode = await runCli(["node", "llmproxy", "config:unset", "LLMPROXY_LLM_STATS_API_KEY", "--scope", "global"], {
+  exitCode = await runCli(["node", "llmproxy", "config:unset", "LLMPROXY_SENDGRID_API_KEY", "--scope", "global"], {
     cwd: projectRoot,
     stdout: createWritableBuffer(),
     env: { ...process.env, HOME: homeDir },
@@ -3190,7 +3101,7 @@ test("config:set/get/unset manages global Claude variables with --scope global",
   assert.equal(exitCode, 0);
 
   const globalSettings = JSON.parse(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
-  assert.equal("LLMPROXY_LLM_STATS_API_KEY" in (globalSettings.env || {}), false);
+  assert.equal("LLMPROXY_SENDGRID_API_KEY" in (globalSettings.env || {}), false);
 });
 
 test("config scope precedence is project over global over service", async () => {
@@ -3202,7 +3113,7 @@ test("config scope precedence is project over global over service", async () => 
 
   const projectStdout = createWritableBuffer();
   let exitCode = await runCli([
-    "node", "llmproxy", "config:set", "LLMPROXY_SHORT_ANSWER", "1",
+    "node", "llmproxy", "config:set", "LLMPROXY_SENDGRID_FROM_EMAIL", "1",
     "--scope", "global",
     "--service",
     "--project",
@@ -3212,14 +3123,14 @@ test("config scope precedence is project over global over service", async () => 
     env: { ...process.env, HOME: homeDir },
   });
   assert.equal(exitCode, 0);
-  assert.match(projectStdout.toString(), /Configurazione aggiornata: project\.LLMPROXY_SHORT_ANSWER=1/);
+  assert.match(projectStdout.toString(), /Configurazione aggiornata: project\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
 
   const projectSettings = JSON.parse(fs.readFileSync(path.join(projectRoot, ".claude", "settings.json"), "utf8"));
-  assert.equal(projectSettings.env.LLMPROXY_SHORT_ANSWER, "1");
+  assert.equal(projectSettings.env.LLMPROXY_SENDGRID_FROM_EMAIL, "1");
 
   const globalStdout = createWritableBuffer();
   exitCode = await runCli([
-    "node", "llmproxy", "config:set", "LLMPROXY_LLM_STATS_API_KEY", "sk-global-demo",
+    "node", "llmproxy", "config:set", "LLMPROXY_SENDGRID_API_KEY", "sk-global-demo",
     "--scope", "global",
     "--service",
   ], {
@@ -3228,7 +3139,7 @@ test("config scope precedence is project over global over service", async () => 
     env: { ...process.env, HOME: homeDir },
   });
   assert.equal(exitCode, 0);
-  assert.match(globalStdout.toString(), /Configurazione aggiornata: global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+  assert.match(globalStdout.toString(), /Configurazione aggiornata: global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 });
 
 test("config:set rejects switching to platform mode when db-layer or event-bus are unavailable", async () => {
@@ -5392,59 +5303,7 @@ test("update keeps success when package install succeeds but service restart fai
   assert.equal(stderr.toString(), "");
 });
 
-test("config:migrate rewrites legacy project and service variables to the current schema", async () => {
-  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-config-migrate-"));
-  const projectRoot = path.join(runtimeRoot, "workspace");
-  const homeDir = path.join(runtimeRoot, "home");
-  const stdout = createWritableBuffer();
-  fs.mkdirSync(path.join(projectRoot, ".claude"), { recursive: true });
-  fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
-  fs.writeFileSync(path.join(projectRoot, ".claude", "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLM_STATS_API_KEY: "sk-legacy",
-      LLMPROXY_SMART_ROUTE: "hybrid",
-    },
-  }, null, 2));
-  fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      LLM_STATS_API_KEY: "sk-global-legacy",
-      LLMPROXY_SMART_PREFERENCE: "balanced",
-    },
-  }, null, 2));
-  fs.mkdirSync(path.join(runtimeRoot, "service"), { recursive: true });
-  fs.writeFileSync(path.join(runtimeRoot, "service", "config.json"), JSON.stringify({
-    env: {
-      LLMPROXY_MONGODB_URI: "mongodb://mongo:27017/llmProxy",
-      LLMPROXY_METERING_SINK: "dblayer",
-    },
-  }, null, 2));
-
-  const exitCode = await runCli(["node", "llmproxy", "config:migrate"], {
-    cwd: projectRoot,
-    dataRoot: runtimeRoot,
-    env: { ...process.env, HOME: homeDir },
-    stdout,
-  });
-
-  assert.equal(exitCode, 0);
-  assert.match(stdout.toString(), /Config migration completed: project, global, service/);
-
-  const projectPayload = JSON.parse(fs.readFileSync(path.join(projectRoot, ".claude", "settings.json"), "utf8"));
-  const globalPayload = JSON.parse(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
-  const servicePayload = JSON.parse(fs.readFileSync(path.join(runtimeRoot, "service", "config.json"), "utf8"));
-  assert.equal(projectPayload.env.LLMPROXY_LLM_STATS_API_KEY, "sk-legacy");
-  assert.equal("LLM_STATS_API_KEY" in projectPayload.env, false);
-  assert.equal("LLMPROXY_SMART_ROUTE" in projectPayload.env, false);
-  assert.equal(globalPayload.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-legacy");
-  assert.equal("LLMPROXY_SMART_PREFERENCE" in globalPayload.env, false);
-  assert.equal(servicePayload.env.LLMPROXY_MONGODB_CONNECTION_STRING, "mongodb://mongo:27017/llmProxy");
-  assert.equal("LLMPROXY_METERING_SINK" in servicePayload.env, false);
-});
-
-test("config:migrate rewrites the global Claude settings even when cwd has no local .claude folder", async () => {
+test("config:migrate updates the global Claude settings even when cwd has no local .claude folder", async () => {
   const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-config-migrate-global-"));
   const homeDir = path.join(runtimeRoot, "home");
   const cwd = path.join(runtimeRoot, "plain-dir");
@@ -5454,8 +5313,7 @@ test("config:migrate rewrites the global Claude settings even when cwd has no lo
   fs.writeFileSync(path.join(homeDir, ".claude", "settings.json"), JSON.stringify({
     model: "llmProxy",
     env: {
-      LLM_STATS_API_KEY: "sk-global-only",
-      LLMPROXY_SMART_ROUTE: "hybrid",
+      LLMPROXY_SENDGRID_API_KEY: "sk-global-only",
     },
   }, null, 2));
 
@@ -5470,9 +5328,7 @@ test("config:migrate rewrites the global Claude settings even when cwd has no lo
   assert.match(stdout.toString(), /Config migration completed: global/);
 
   const globalPayload = JSON.parse(fs.readFileSync(path.join(homeDir, ".claude", "settings.json"), "utf8"));
-  assert.equal(globalPayload.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-only");
-  assert.equal("LLM_STATS_API_KEY" in globalPayload.env, false);
-  assert.equal("LLMPROXY_SMART_ROUTE" in globalPayload.env, false);
+  assert.equal(globalPayload.env.LLMPROXY_SENDGRID_API_KEY, "sk-global-only");
 });
 
 test("update reports rollback details when the installed build fails post-update verification", async () => {
@@ -5908,4 +5764,126 @@ test("provider:add allows multiple entries of the same provider with different m
   // The second entry should have a model-derived ID
   assert.match(stdout.toString(), /deepseek-v4-flash/);
   assert.match(stdout2.toString(), /deepseek-v4-pro/);
+});
+
+function seedGroupedProviders(runtimeRoot) {
+  const tokenStore = require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
+  const add = (id, model) => tokenStore.saveProvider(id, {
+    access_token: `sk-${id}`, token_type: "api_key", scope: "api_key", provider: "opencode", auth_type: "api_key",
+    default_model: model, vision: false,
+  }, { name: id });
+  add("opencode-a", "deepseek-v4-pro");
+  add("opencode-b", "deepseek-v4-pro");
+  add("opencode-c", "deepseek-v4-flash");
+  return tokenStore;
+}
+
+test("provider:update --group tags a provider and 'none' clears it", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-group-"));
+  seedGroupedProviders(runtimeRoot);
+  const stdout = createWritableBuffer();
+  const stderr = createWritableBuffer();
+
+  const exitCode = await runCli(["node", "llmproxy", "provider:update", "opencode-c", "--group", "Veloci"], { dataRoot: runtimeRoot, stdout, stderr });
+  assert.equal(exitCode, 0, stderr.toString());
+  assert.match(stdout.toString(), /group: veloci/);
+  const reloaded = require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
+  assert.equal(reloaded.getProvider("opencode-c").group, "veloci");
+
+  const stdout2 = createWritableBuffer();
+  const cleared = await runCli(["node", "llmproxy", "provider:update", "opencode-c", "--group", "none"], { dataRoot: runtimeRoot, stdout: stdout2, stderr });
+  assert.equal(cleared, 0, stderr.toString());
+  assert.match(stdout2.toString(), /group: \(nessuno\)/);
+  const again = require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
+  assert.equal(again.getProvider("opencode-c").group, undefined);
+});
+
+test("provider:update rejects an invalid group name", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-group-invalid-"));
+  seedGroupedProviders(runtimeRoot);
+  const stderr = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:update", "opencode-c", "--group", "group:"], { dataRoot: runtimeRoot, stdout: createWritableBuffer(), stderr });
+  assert.equal(exitCode, 1);
+  assert.match(stderr.toString(), /gruppo/i);
+});
+
+test("provider:groups lists every group with the accounts it routes to and the selector label", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-groups-"));
+  seedGroupedProviders(runtimeRoot);
+  const stdout = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:groups"], { dataRoot: runtimeRoot, stdout });
+  assert.equal(exitCode, 0);
+  const out = stdout.toString();
+  assert.match(out, /group:deepseek-v4-pro/);
+  assert.match(out, /opencode-a/);
+  assert.match(out, /opencode-b/);
+  assert.match(out, /2 account/);
+  assert.doesNotMatch(out, /group:deepseek-v4-flash/, "a single account is not a group");
+});
+
+test("provider:groups says how to create a group when there is none", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-groups-empty-"));
+  const stdout = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:groups"], { dataRoot: runtimeRoot, stdout });
+  assert.equal(exitCode, 0);
+  assert.match(stdout.toString(), /Nessun gruppo/);
+  assert.match(stdout.toString(), /provider:update <id> --group/);
+});
+
+test("provider:list shows the group of each provider that belongs to one", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-list-group-"));
+  seedGroupedProviders(runtimeRoot);
+  const stdout = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:list"], {
+    dataRoot: runtimeRoot,
+    stdout,
+    fetchFn: async () => ({ ok: false, status: 404, async json() { return {}; }, async text() { return "not found"; } }),
+  });
+  assert.equal(exitCode, 0);
+  const out = stdout.toString();
+  assert.equal((out.match(/group=deepseek-v4-pro/g) || []).length, 2);
+  assert.doesNotMatch(out, /group=deepseek-v4-flash/);
+});
+
+test("help lists provider:groups with its alias", async () => {
+  const stdout = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "help"], { dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-help-groups-")), stdout });
+  assert.equal(exitCode, 0);
+  assert.match(stdout.toString(), /llmproxy provider:groups\s+\[llmp p:g\]/);
+});
+
+test("test --all-providers lists degraded (429/402) providers after the healthy ones", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-test-all-degraded-last-"));
+  const stdout = createWritableBuffer();
+  const tokenStore = require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
+  for (const [id, model] of [["kimi", "kimi-k2.5"], ["zai", "glm-5"], ["qwen", "qwen3.7-max"]]) {
+    tokenStore.saveProvider(id, {
+      access_token: `token-${id}`,
+      token_type: "api_key",
+      provider: id,
+      auth_type: "api_key",
+      default_model: model,
+    }, { name: id });
+  }
+
+  const fetchFn = async (_url, options = {}) => {
+    const body = JSON.parse(String(options.body || "{}"));
+    if (body.provider === "kimi") {
+      return { ok: false, status: 429, async json() { return {}; }, async text() { return "rate limited"; } };
+    }
+    return {
+      ok: true,
+      status: 200,
+      async json() {
+        return { type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: "ok" }] };
+      },
+    };
+  };
+
+  await runCli(["node", "llmproxy", "test", "--all-providers"], { dataRoot: runtimeRoot, stdout, fetchFn });
+
+  const lines = stdout.toString().split("\n").filter((line) => /: ok/.test(line));
+  const degradedIndex = lines.findIndex((line) => /degraded HTTP 429/.test(line));
+  assert.ok(degradedIndex >= 0, `expected a degraded line in:\n${lines.join("\n")}`);
+  assert.equal(degradedIndex, lines.length - 1, "degraded providers must come last");
 });

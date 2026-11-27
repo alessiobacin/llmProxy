@@ -78,7 +78,6 @@ In breve:
 Compatibilita`:
 
 - `pnpm run install:persistent` continua a puntare al percorso italiano
-- `llmproxy install:persistent` continua a funzionare come alias legacy del percorso italiano
 
 Il bootstrap:
 
@@ -116,8 +115,6 @@ La CLI:
 2. stampa URL e codice di autorizzazione
 3. aspetta il completamento del login
 4. salva il provider localmente
-
-`llmproxy login` resta disponibile solo come alias legacy di compatibilita` di `llmproxy provider:add copilot`.
 
 ### 3. Avvio in foreground
 
@@ -208,56 +205,58 @@ Se preferisci configurare a mano, imposta sia il campo top-level `model` sia la 
     "ANTHROPIC_BASE_URL": "http://127.0.0.1:5045",
     "API_TIMEOUT_MS": "3000000",
     "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
-    "LLMPROXY_LLM_STATS_API_KEY": "your-free-key",
     "LLMPROXY_SENDGRID_API_KEY": "",
     "LLMPROXY_SENDGRID_FROM_EMAIL": "",
     "LLMPROXY_SENDGRID_TO_EMAIL": "",
-    "LLMPROXY_SENDGRID_TO_MESSAGE_TYPE": "service_unreachable,service_recovered,provider_error",
-    "LLMPROXY_SHORT_ANSWER": "1"
+    "LLMPROXY_SENDGRID_TO_MESSAGE_TYPE": "service_unreachable,service_recovered,provider_error"
   }
 }
 ```
 
-### Risposte concise opzionali con `shortAnswer`
+### Richieste parallele e bilanciamento dei provider
 
-Se vuoi ridurre la lunghezza delle completion e risparmiare token in uscita, puoi attivare una modalita` di risposta concisa.
+Quando molte inferenze partono insieme, llmProxy non le manda più tutte al primo provider. Mantiene in memoria uno stato per provider e ordina i candidati a ogni richiesta:
 
-Default a livello progetto in `.claude/settings.json`:
+1. provider con capacità libera, nell'ordine configurato (o riordinato automaticamente): senza carico l'ordine resta esattamente quello configurato;
+2. provider al limite di concorrenza, il meno carico per primo (restano usabili se non c'è altro: il proxy non li rifiuta);
+3. provider in cooldown, quello che si riprende prima per primo.
 
-```json
-{
-  "model": "llmProxy",
-  "env": {
-    "ANTHROPIC_BASE_URL": "http://127.0.0.1:5045",
-    "LLMPROXY_SHORT_ANSWER": "1"
-  }
-}
-```
+Un provider entra in cooldown dopo `429` (rispettando `Retry-After`, altrimenti backoff esponenziale 5s→60s), `402` (5 min), `401`/`403` (60 s), `500/502/503/504/529` ed errori di rete (backoff 3s→30s). Una risposta riuscita azzera il cooldown. Errori del client come `400`/`404` non attivano mai un cooldown. Se tutti i provider sono occupati o in cooldown e uno si libera entro il budget di coda, la richiesta aspetta invece di fallire; anche il passaggio al provider successivo dopo un errore rispetta i limiti di capacità.
 
-Override per singola request su `/v1/messages`:
+- `LLMPROXY_PROVIDER_MAX_CONCURRENT=<n>` — richieste in corso preferite per provider prima di passare al successivo (default `4`, `0` = nessun limite). Un record provider può avere un proprio `max_concurrent`.
+- `LLMPROXY_PROVIDER_QUEUE_MS=<ms>` — attesa massima in coda (default `5000`, `0` = non attendere).
 
-```json
-{
-  "model": "claude-sonnet-4-5",
-  "shortAnswer": true,
-  "stream": false,
-  "max_tokens": 128,
-  "messages": [
-    {
-      "role": "user",
-      "content": [{ "type": "text", "text": "Riassumi questa diff" }]
-    }
-  ]
-}
-```
+Entrambe sono hot-reloadable (`llmproxy config:set ... --scope service`). Stato in tempo reale: `GET /api/providers/load`.
 
-Note:
+**Gli account senza quota o credito scendono in fondo.** Quando l'upstream risponde che il limite d'uso è raggiunto o il saldo è insufficiente (`429`/`402`/`403` con messaggio di quota), l'account viene riconosciuto come esaurito: passa in fondo all'ordine di chiamata per almeno 15 minuti e fino a 6 ore (il momento di azzeramento comunicato dal provider, ad esempio "resets in 13d 19h", viene rispettato entro questo intervallo; senza indicazione raddoppia a partire da 15 minuti). Gli account sani restano in alto: dopo la prima richiesta che scopre quelli esauriti, le successive provano un solo account. Una risposta riuscita lo riporta subito su, e il declassamento è salvato in `provider-health.json` (cartella dati del servizio), quindi sopravvive ai riavvii. `POST /api/providers/load/reset` (body `{"id":"<account>"}`, oppure vuoto per tutti) lo toglie a mano, per esempio dopo una ricarica.
 
-- `LLMPROXY_SHORT_ANSWER=1` rende concise le risposte per default nel progetto quando Claude usa il proxy locale.
-- Se `LLMPROXY_SHORT_ANSWER` non e` impostata, il default e` disattivato.
-- `shortAnswer: true` la attiva solo per una request.
-- `shortAnswer: false` la disattiva per una request anche se il default di progetto e` attivo.
-- llmProxy inietta sempre una istruzione breve di stato esecutivo, cosi` ogni risposta inizia con un piccolo avanzamento e termina dicendo esplicitamente se il task e` completato oppure no.
+### Scegliere l'LLM: auto, gruppo o singolo account
+
+Il selettore dei modelli del client (`GET /v1/models`) propone tre tipi di scelta:
+
+| Scelta | Id nel selettore | Cosa fa llmProxy |
+|---|---|---|
+| Auto | `llmproxy` | sceglie da solo tra tutti i provider (ordine, carico, fallback) |
+| Gruppo di account | `group:<nome>` | smista il traffico su **tutti gli account che usano quell'LLM**, bilanciando il carico; il fallback resta dentro il gruppo |
+| Singolo account | `<modello>@<id account>` | usa esattamente quell'account, senza fallback |
+
+Esempio: 3 account OpenCode su un modello e 4 su un altro danno `1` (auto) `+ 2` (gruppi) `+ 7` (account) `= 10` opzioni. Un client può usare un gruppo per un task e l'altro gruppo per il successivo.
+
+**Come si formano i gruppi**
+
+- *Automatici*: gli account con lo stesso modello predefinito formano un gruppo col nome del modello (servono almeno due account; un account isolato compare solo come account).
+- *Manuali*: `llmproxy provider:update <id> --group <nome>` mette un account in un gruppo con nome (`--group none` lo toglie). Un gruppo manuale ha la precedenza su quello automatico e compare anche con un solo account. I nomi vengono normalizzati (minuscolo, spazi → `-`).
+- `llmproxy provider:groups` (o `GET /api/providers/groups`) elenca ogni gruppo con i suoi account e l'etichetta da scegliere nel client; `provider:list` mostra `group=` per ogni account che ne fa parte.
+- Account disabilitati o senza credenziali non entrano mai in un gruppo. Conta l'id del modello: lo stesso id servito da venditori diversi è un solo gruppo; usa `--group` per separarli o per unire id con nomi diversi.
+
+**Scelta da un progetto**: imposta `ANTHROPIC_DEFAULT_MODEL=group:<nome>` (oppure `modello@account`) in `.claude/settings.json`.
+
+**Regole da sapere**
+
+- Una richiesta su un gruppo è servita **solo** dagli account di quel gruppo; se falliscono tutti, la richiesta fallisce: non finisce mai in silenzio su un altro modello.
+- Un gruppo inesistente risponde `404` con codice `UNKNOWN_MODEL_GROUP` ed elenca i gruppi esistenti.
+- Dentro un gruppo vale il bilanciatore descritto sopra (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldown, coda).
+- Le vecchie etichette `provider:model` continuano a instradare, ma non compaiono più nel catalogo.
 
 ### Preferenze modello per provider e catena di fallback
 
@@ -320,25 +319,6 @@ llmproxy provider:list
   Puoi lasciare un timeout alto se vuoi evitare timeout prematuri su task lunghi.
 - `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS`
   Utile per mantenere un comportamento piu` prevedibile lato Claude Code.
-- `LLMPROXY_SHORT_ANSWER`
-  Opzionale. Default: disattivato se non impostato. Impostalo a `1`, `true`, `yes` o `on` per chiedere a llmProxy di iniettare una istruzione di risposta concisa su ogni inferenza proxata di quel progetto.
-
-### Statistiche inline (footer inferenza)
-
-Quando `LLMPROXY_METERING_INLINE=1`, llmProxy aggiunge in fondo a ogni risposta un footer con le statistiche di utilizzo token. Il formato include:
-
-- **Token della richiesta corrente**: totale, input e output
-- **Breakdown per modello (oggi)**: token totali, input e output per ogni modello usato oggi
-- **Breakdown per modello (settimana)**: token totali, input e output per ogni modello usato nella settimana corrente
-- **Credito provider** (opzionale): se `LLMPROXY_PROVIDER_CREDIT_INLINE=1`, mostra il credito residuo del provider (DeepSeek, Kimi, OpenRouter)
-
-Esempio di footer completo:
-
-```
-[llmproxy] req 123 (in 100, out 23) | oggi: deepseek-v4-flash 5000 (in 4000, out 1000) | settimana: deepseek-v4-flash 20000 (in 16000, out 4000) | credito: USD 12.34
-```
-
-Il credito provider viene fetchato dalle API ufficiali (DeepSeek, Kimi, OpenRouter) e cachato per 5 minuti per evitare chiamate ripetute.
 
 ### Differenze rispetto ad altre configurazioni locali
 
@@ -461,7 +441,6 @@ Restituisce i record metering grezzi. Ogni record e` uno snapshot audit-ready di
 
 - Un fallimento a **livello provider** (HTTP 4xx/5xx dal provider, o errore di rete nel trasporto) produce **sempre** un record metering con `success: false` e `error_code` corrispondente (`AUTH_REQUIRED`, `HTTP_<status>`, `NETWORK_ERROR`); quando nessun altro provider/modello/proxy puo` salvare la richiesta, il record terminale porta l'`error_code` dell'**ultimo tentativo** effettuato. `logs` e `GET /v1/llm/metering?success=false` riflettono questi record.
 - Se il loop dei provider termina **senza alcun tentativo** (es. richiesta con immagini e nessun provider vision-capable: tutti i provider vengono saltati), viene emesso un record `success: false` con `error_code: PROVIDER_FALLBACK_EXHAUSTED` — l'unico caso in cui quel codice compare.
-- Un rifiuto **pre-proxy** — richiesta respinta dal gate inbound `LLMPROXY_API_KEY` (401 `UNAUTHORIZED` / 503 `SERVICE_MISCONFIGURED`), dalla validazione del contesto hierarchy (`/v1/llm/messages`, 400), dal gate `LLMPROXY_LLM_STATS_API_KEY` mancante, o "nessun provider configurato" (401) — **non produce alcun record metering**: la richiesta non raggiunge alcun provider e non vi e` alcun consumo da attribuire.
 
 **Parametri di query** (tutti opzionali):
 
@@ -633,6 +612,8 @@ POST /api/vscode/claude/setup
 GET    /api/providers
 GET    /api/providers/available
 GET    /api/providers/status
+GET    /api/providers/load
+GET    /api/providers/groups
 GET    /api/providers/usage
 POST   /api/providers/{id}/login
 POST   /api/providers/{id}/api-key
@@ -713,6 +694,26 @@ Note operative:
 
 - Gate API-key in ingresso: quando `LLMPROXY_API_KEY` e` configurata (o in produzione), tutti gli endpoint tranne `/health`, `/auth/logout`, `/v1/llm/health`, `/v1/models` richiedono `Authorization: Bearer <key>` oppure `x-api-key: <key>`.
 
+### Compatibilità Anthropic + OpenAI: come funziona
+
+llmProxy parla tre dialetti lato client sulla stessa porta e raggiunge provider che parlano uno di due dialetti lato upstream. Internamente ogni richiesta viene normalizzata nella forma Anthropic Messages, passa per la stessa selezione provider, bilanciamento del carico e catena di fallback, e viene riconvertita nel dialetto usato dal client.
+
+| Dialetto client | Route (standalone) | Route (platform, richiedono gli header di gerarchia) |
+|---|---|---|
+| Anthropic Messages | `POST /v1/messages` | `POST /v1/llm/messages` |
+| OpenAI Chat Completions | `POST /v1/chat/completions` | `POST /v1/llm/chat/completions` |
+| OpenAI Responses | `POST /v1/responses` | `POST /v1/llm/responses` |
+| Catalogo modelli | `GET /v1/models`, `GET /v1/models/:id` | — |
+
+- **Streaming** in ogni combinazione: eventi SSE Anthropic, chunk OpenAI `chat.completion.chunk` chiusi da `data: [DONE]`, eventi Responses (`response.created`, `response.output_text.delta`, `response.completed`).
+- **Tool** in entrambe le direzioni: `tool_calls` / messaggi `role: "tool"` OpenAI e blocchi `tool_use` / `tool_result` Anthropic vengono tradotti nel dialetto del provider upstream.
+- **Header upstream** secondo il provider: `Authorization: Bearer` per provider in stile OpenAI, `x-api-key` più `anthropic-version` per provider in stile Anthropic (`anthropic` e i modelli OpenCode Go che usano l'endpoint Messages).
+- **Auth in ingresso** (quando il gate è attivo): `Authorization: Bearer <LLMPROXY_API_KEY>` oppure `x-api-key: <LLMPROXY_API_KEY>`, su tutti i dialetti.
+- **Scelta del modello**: `llmproxy` (o `llmproxy auto`) per il routing dinamico, oppure forzalo con `provider:model`, `provider#model`, `model@provider` o il campo `provider` nel body. Gli errori scorrono nella catena ordinata dei provider.
+- **Non implementati**: Assistants, embeddings, files, batches, fine-tuning.
+
+L'intera matrice (3 dialetti client × 2 dialetti upstream, streaming e non, tool call e tool result) è coperta end-to-end con socket HTTP reali in `tests/e2e-dual-compat.test.js`.
+
 ### Proxy Anthropic-compatible
 
 ```http
@@ -724,7 +725,6 @@ Body minimo di esempio:
 ```json
 {
   "model": "claude-sonnet-4-5",
-  "shortAnswer": true,
   "stream": false,
   "max_tokens": 128,
   "messages": [
@@ -751,7 +751,7 @@ x-project-path: /assoluto/percorso/del/progetto
 
 `llmProxy` espone una superficie OpenAI-compatible. Qualunque client che accetta una base URL OpenAI custom per **Chat Completions** puo` usarlo come provider: VS Code Copilot Chat, OpenCode, SDK OpenAI-compatible, LangChain e script generici. Nulla di Anthropic-specific su questa superficie: body di richiesta/risposta, chunk di streaming ed errori seguono le forme OpenAI.
 
-“OpenAI-compatible” qui significa compatibilita` con Chat Completions; non promette tutte le API prodotto di OpenAI, come Assistants, Responses, embeddings, files, batches o fine-tuning.
+“OpenAI-compatible” qui significa compatibilita` con Chat Completions e Responses; non promette tutte le API prodotto di OpenAI, come Assistants, embeddings, files, batches o fine-tuning.
 
 #### Base URL e auth
 
@@ -760,7 +760,7 @@ x-project-path: /assoluto/percorso/del/progetto
 
 #### `GET /v1/models` — catalogo modelli live
 
-Restituisce una lista OpenAI con il modello virtuale di routing dinamico `llmproxy` e un id qualificato `provider:model` per ogni modello di default configurato:
+Restituisce una lista OpenAI con il modello virtuale di routing dinamico `llmproxy` un `group:<nome>` per ogni gruppo di account con lo stesso LLM e un `<modello>@<id account>` per ogni account configurato (vedi [Scegliere l'LLM](#scegliere-lllm-auto-gruppo-o-singolo-account)):
 
 ```http
 GET /v1/models
@@ -771,7 +771,8 @@ GET /v1/models
   "object": "list",
   "data": [
     { "id": "llmproxy", "object": "model", "created": 1796112000, "owned_by": "llmproxy" },
-    { "id": "openai:gpt-4o-mini", "object": "model", "created": 1796112000, "owned_by": "openai" }
+    { "id": "group:deepseek-v4-flash", "object": "model", "created": 1796112000, "owned_by": "llmproxy" },
+    { "id": "deepseek-v4-flash@opencode-bacin", "object": "model", "created": 1796112000, "owned_by": "opencode" }
   ]
 }
 ```
@@ -779,7 +780,8 @@ GET /v1/models
 Scegli l'id in base al comportamento desiderato:
 
 - `llmproxy`: routing dinamico. LLMProxy sceglie dall'ordine corrente dei provider, applica le regole di routing e usa il fallback quando serve. E` il modello predefinito consigliato per un client.
-- `provider:model`: fissa la richiesta a quella coppia provider/modello configurata, ad esempio `openai:gpt-4o-mini`.
+- `group:<nome>`: distribuisce la richiesta su tutti gli account del gruppo (stesso LLM, account diversi).
+- `<modello>@<id account>`: fissa la richiesta a quel singolo account, ad esempio `deepseek-v4-flash@opencode-bacin`.
 
 L'endpoint e` live: aggiungere o rimuovere un provider cambia subito il catalogo API. I client che mettono in cache i modelli devono aggiornare cache o elenco.
 
@@ -870,7 +872,7 @@ In qualsiasi client che supporta endpoint OpenAI custom (schema provider opencod
 }
 ```
 
-Gli `id` dei `models` arrivano da `GET /v1/models`. Usa `llmproxy` per il routing dinamico oppure un id qualificato `provider:model` per fissare un provider. Setup equivalente in LangChain: `ChatOpenAI(base_url="http://127.0.0.1:5045/v1", api_key="<LLMPROXY_API_KEY>", model="llmproxy")`.
+Gli `id` dei `models` arrivano da `GET /v1/models`. Usa `llmproxy` per il routing dinamico, `group:<nome>` per un gruppo di account, oppure `<modello>@<id account>` per fissarne uno. Setup equivalente in LangChain: `ChatOpenAI(base_url="http://127.0.0.1:5045/v1", api_key="<LLMPROXY_API_KEY>", model="llmproxy")`.
 
 #### VS Code Copilot Chat
 
@@ -913,8 +915,8 @@ Dopo che uno di questi client (o VS Code Chat) e` configurato, `llmproxy provide
 | `llmproxy help [cmd]` | `GET /api/help[?command=cmd]` |
 | `llmproxy setup` | `GET /api/setup` |
 | `llmproxy release-notes [--version <v>]` | `GET /api/release-notes` |
-| `llmproxy login` | `POST /api/auth/login` (alias legacy di compatibilita`; preferisci `provider:add copilot`) |
 | `llmproxy logout` | `POST /api/auth/logout` |
+| _(solo REST)_ | `POST /api/auth/login` — avvia il device flow Copilot, come `llmproxy provider:add copilot` |
 | `llmproxy status` | `GET /api/service/status` |
 | `llmproxy service:start` | `POST /api/service/start` |
 | `llmproxy service:stop` | `POST /api/service/stop` |
@@ -932,6 +934,8 @@ Dopo che uno di questi client (o VS Code Chat) e` configurato, `llmproxy provide
 | `llmproxy provider:list` | `GET /api/providers` |
 | `llmproxy provider:available` | `GET /api/providers/available` |
 | `llmproxy provider:status` | `GET /api/providers/status` |
+| _(solo REST)_ | `GET /api/providers/load` — stato live del bilanciatore (richieste in corso, cooldown, contatori) |
+| `llmproxy provider:groups` | `GET /api/providers/groups` |
 | `llmproxy provider:usage` | `GET /api/providers/usage` |
 | `llmproxy provider:add <id> [--name <n>] [--vision <t|f>]` | `POST /api/providers/{id}/login` |
 | `llmproxy provider:add <id> --api-key <key> --vision <t|f>` | `POST /api/providers/{id}/api-key` |
@@ -939,7 +943,7 @@ Dopo che uno di questi client (o VS Code Chat) e` configurato, `llmproxy provide
 | `llmproxy provider:order <id> <position>` | `POST /api/providers/order` |
 | `llmproxy provider:reorder` | `POST /api/providers/reorder` |
 | `llmproxy provider:rename <id> <name>` | `POST /api/providers/{id}/rename` |
-| `llmproxy provider:update <id> [--vision <t|f>] [--free-model <t|f>] [--name <n>]` | `PATCH /api/providers/{id}` |
+| `llmproxy provider:update <id> [--vision <t|f>] [--free-model <t|f>] [--name <n>] [--group <nome|none>]` | `PATCH /api/providers/{id}` |
 | `llmproxy provider:remove <id>` | `DELETE /api/providers/{id}` |
 | `llmproxy stats` | `GET /api/stats` |
 | `llmproxy config:list [--scope <project\|global\|service>]` | `GET /api/config` |
@@ -954,10 +958,6 @@ Dopo che uno di questi client (o VS Code Chat) e` configurato, `llmproxy provide
 ### `llmproxy setup`
 
 Prepara directory runtime e mostra il service manager selezionato.
-
-### `llmproxy login`
-
-Alias legacy di compatibilita`. Esegue lo stesso device flow di `llmproxy provider:add copilot`.
 
 ### `llmproxy logout`
 
@@ -1232,7 +1232,6 @@ Esempio notifiche progetto:
 {
   "model": "llmProxy",
   "env": {
-    "LLMPROXY_LLM_STATS_API_KEY": "your-free-key",
     "LLMPROXY_SENDGRID_API_KEY": "SG.xxx",
     "LLMPROXY_SENDGRID_FROM_EMAIL": "llmproxy@example.com",
     "LLMPROXY_SENDGRID_TO_EMAIL": "ops@example.com",
@@ -1262,7 +1261,7 @@ Prima di confermare il successo esegue ora uno smoke test sul CLI appena install
 Se questa verifica fallisce, `llmproxy update` ripristina automaticamente il package globale precedente e riavvia il servizio gestito dalla versione ripristinata.
 Durante l'update viene mantenuta una sola installazione globale attiva e vengono rimossi eventuali wrapper globali duplicati di `pnpm`.
 La reinstallazione è forzata anche quando la stringa di versione del package non cambia, così anche build di manutenzione con la stessa versione sostituiscono davvero i file installati.
-Come parte dell'update, llmProxy migra anche i file di configurazione gestiti allo schema corrente: chiavi legacy come `LLM_STATS_API_KEY`, le vecchie `SENDGRID_*` senza prefisso, `LLMPROXY_SMART_*` e le vecchie variabili MongoDB separate vengono rimosse o riscritte nei nomi supportati come `LLMPROXY_LLM_STATS_API_KEY`, `LLMPROXY_SENDGRID_*` e `LLMPROXY_MONGODB_CONNECTION_STRING`.
+Come parte dell'update, llmProxy normalizza anche i file di configurazione gestiti (progetto, globale e servizio) allo schema corrente e inietta i default correnti per le variabili mancanti.
 Prima di reinstallare, l'update ora killa preventivamente tutto cio` che ascolta sulla porta `7045`, prova a disinstallare copie npm/pnpm precedenti, rimuove wrapper globali obsoleti e ripulisce le directory legacy scoperte nei path globali piu` comuni. Questo rende piu` robusti gli upgrade da `0.2.77` e precedenti anche su macchine che hanno accumulato installazioni storiche.
 
 Su sistemi Linux dove npm globale è sotto `/usr/local` (di proprietà di root), il comando rileva automaticamente l'errore di permessi e ritenta con `sudo`. Non è necessario lanciare manualmente `sudo llmproxy update`.
@@ -1348,7 +1347,6 @@ Puoi usare anche gli alias `llmproxy --version` e `llmproxy -v`.
 
 - `llmproxy --help` e `llmproxy -h` equivalgono a `llmproxy help`
 - `llmproxy install` equivale a `llmproxy install:persistent-en`
-- `llmproxy install:persistent` equivale al percorso legacy italiano `llmproxy install:persistent-it`
 - `llmproxy --version` e `llmproxy -v` equivalgono a `llmproxy version`
 
 ### `llmproxy uninstall`
@@ -1405,7 +1403,6 @@ Regole importanti per i valori progetto:
 
 - se una variabile project-scope non e` presente in `.claude/settings.json`, llmProxy prova prima a ereditarla da `~/.claude/settings.json`
 - se manca sia nel progetto sia nel file globale Claude, viene usato il default effettivo di llmProxy
-- questo vale anche per i booleani come `LLMPROXY_SHORT_ANSWER`, `LLMPROXY_METERING_INLINE` e `LLMPROXY_INFERENCE_INFO_INLINE`
 
 Queste variabili sono gestite con `llmproxy config:*` e l'effetto è immediato, senza restart del proxy. Vengono lette da `.claude/settings.json` a ogni richiesta.
 
@@ -1414,7 +1411,6 @@ llmproxy config:list                                      # mostra i valori effe
 llmproxy config:list --scope global                       # mostra solo i default gestiti in ~/.claude/settings.json
 llmproxy config:get ANTHROPIC_BASE_URL                    # legge una variabile dal suo scope effettivo
 llmproxy config:set LLMPROXY_REORDERING price-speed-power --scope service
-llmproxy config:set LLMPROXY_LLM_STATS_API_KEY your-free-key --scope global
 llmproxy config:unset ANTHROPIC_DEFAULT_MODEL --scope project
 ```
 
@@ -1425,12 +1421,10 @@ llmproxy config:unset ANTHROPIC_DEFAULT_MODEL --scope project
 | `ANTHROPIC_AUTH_TOKEN` | auto-managed | stringa | placeholder locale gestito automaticamente in `~/.claude/settings.json`; non serve nel file progetto |
 | `API_TIMEOUT_MS` | auto | millisecondi | timeout per le richieste API |
 | `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` | unset | `0`, `1` | se `1`, disabilita le beta sperimentali di Claude Code |
-| `LLMPROXY_LLM_STATS_API_KEY` | unset | stringa | chiave stats obbligatoria per le inferenze Claude Code tramite llmProxy |
 | `LLMPROXY_SENDGRID_API_KEY` | unset | stringa | API key SendGrid per notifiche email a livello progetto |
 | `LLMPROXY_SENDGRID_FROM_EMAIL` | unset | email | mittente delle notifiche email del progetto |
 | `LLMPROXY_SENDGRID_TO_EMAIL` | unset | email | destinatario delle notifiche email del progetto |
-| `LLMPROXY_SENDGRID_TO_MESSAGE_TYPE` | `service_unreachable,service_recovered,provider_error,auto_escalation,provider_credit_exhausted,service_update` | lista separata da virgole, `all`, `*` | categorie di notifiche abilitate nel progetto |
-| `LLMPROXY_SHORT_ANSWER` | unset (`off`) | `0`, `1` | se `1`, attiva la modalità risposta breve |
+| `LLMPROXY_SENDGRID_TO_MESSAGE_TYPE` | `service_unreachable,service_recovered,provider_error,provider_credit_exhausted,service_update` | lista separata da virgole, `all`, `*` | categorie di notifiche abilitate nel progetto |
 
 ### Service-Scope (.env — richiede restart)
 
@@ -1454,10 +1448,7 @@ Possono comunque essere sovrascritte anche nel campo `env` di `.claude/settings.
 | `LLMPROXY_ENV` | auto (da profilo) | `development`, `staging`, `production` | ambiente llmProxy |
 | `LLMPROXY_RUNTIME_PROFILE` | auto | `development` (o `dev`), `staging`, `production` (o `prod`) | profilo runtime; determina i default di `NODE_ENV`, `LLMPROXY_ENV`, porte, db-layer URL ed event-bus URL |
 | `LLMPROXY_MODE` | `standalone` | `standalone`, `platform` | `standalone` e` il default. `platform` e` consentito solo se db-layer ed event-bus rispondono ai rispettivi `/health` |
-| `LLMPROXY_MONGODB_CONNECTION_STRING` | unset | stringa completa MongoDB | destinazione standalone per persistenza metering/log; se assente usa JSONL locale. Ignorata se `LLMPROXY_MODE=platform` |
-| `LLMPROXY_METERING_INLINE` | unset | `0`, `1` | se `1`, aggiunge in fondo all'inferenza le statistiche token/metering inline; se assente in `.claude/settings.json`, il valore di progetto e` `0` |
 | `LLMPROXY_INFERENCE_INFO_INLINE` | unset | `0`, `1` | se `1`, aggiunge all'inizio dell'inferenza provider e modello usati; se assente in `.claude/settings.json`, il valore di progetto e` `0` |
-| `LLMPROXY_PROVIDER_CREDIT_INLINE` | `1` (service default) | `0`, `1` | se `1`, mostra il credito residuo del provider inline nella lista (`provider:list`); variabile **service-scope**, va impostata con `--scope service` |
 | `DBLAYER_URL` | auto | URL completo | override esplicito opzionale del db-layer. Se assente, llmProxy deriva `5001` dev, `6001` staging, `7001` production |
 | `EVENTBUS_URL` | auto | URL completo | override esplicito opzionale dell'event-bus. Se assente, llmProxy deriva `5048` dev, `6048` staging, `7048` production |
 | `LLMPROXY_SECRET` | unset | stringa arbitraria | secret HMAC opzionale per la firma di token interni |
@@ -1470,6 +1461,8 @@ Possono comunque essere sovrascritte anche nel campo `env` di `.claude/settings.
 | `LLMPROXY_HOME` | auto (OS-specific) | percorso directory | directory dati runtime; default: `~/Library/Application Support/llmProxy` (macOS), `~/.local/share/llmProxy` (Linux) |
 | `LLMPROXY_REORDERING` | unset (`off`) | lista `-`-separata di `price`, `power`, `speed` | riordina automaticamente i provider ogni N minuti in base a dati reali |
 | `LLMPROXY_REORDERING_MINUTES` | `5` (solo se REORDERING e` impostata) | minuti | intervallo del ciclo di reordering |
+| `LLMPROXY_PROVIDER_MAX_CONCURRENT` | `4` | intero ≥ 0 | richieste contemporanee preferite per provider prima di passare al successivo (`0` = nessun limite). Hot-reloadable. Vedi [Richieste parallele e bilanciamento](#richieste-parallele-e-bilanciamento-dei-provider) |
+| `LLMPROXY_PROVIDER_QUEUE_MS` | `5000` | intero ≥ 0 (ms) | attesa massima in coda quando tutti i provider sono occupati o stanno per riprendersi da un cooldown (`0` = non attendere mai). Hot-reloadable |
 | `LLMPROXY_LOG_RETENTION_DAYS` | `7` (dev/staging), `30` (production) | numero intero | giorni di retention dei log JSONL |
 | `LLMPROXY_LOG_MAX_BYTES` | `5242880` | numero intero | dimensione massima in byte di un file JSONL prima della rotazione |
 | `LLMPROXY_LOG_MAX_FILES` | `5` | numero intero | numero massimo di file JSONL archiviati per giorno |

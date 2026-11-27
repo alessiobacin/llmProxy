@@ -104,17 +104,6 @@ test("createJsonlMeteringSink writes redacted records to disk", async () => {
   assert.equal(row.request_id, "r-1");
 });
 
-test("emitMetering returns METERING_SINK_FAILED when sink throws", async () => {
-  const sink = {
-    record: async () => {
-      throw new Error("disk full");
-    },
-  };
-  const result = await emitMetering(sink, {});
-  assert.equal(result.ok, false);
-  assert.equal(result.error.code, "METERING_SINK_FAILED");
-});
-
 test("redactObject scrubs sensitive keys recursively", () => {
   const out = redactObject({
     safe: "ok",

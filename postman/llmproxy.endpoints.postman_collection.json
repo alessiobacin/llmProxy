@@ -18,7 +18,7 @@
     { "key": "providerEntryId", "value": "project:p-1:copilot" },
     { "key": "projectPath", "value": "/Users/alessiobacin/Development/llmProxy" },
     { "key": "helpCommand", "value": "install:persistent-en" },
-    { "key": "configKey", "value": "LLMPROXY_LLM_STATS_API_KEY" },
+    { "key": "configKey", "value": "LLMPROXY_SENDGRID_FROM_EMAIL" },
     { "key": "configValue", "value": "your-free-key" },
     { "key": "configScope", "value": "project" },
     { "key": "serviceRuntime", "value": "docker" }
@@ -85,7 +85,7 @@
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status 200 or 400', function () {", "  pm.expect([200, 400]).to.include(pm.response.code);", "});"] } }]
         },
         {
-          "name": "POST /api/auth/login  (CLI: login, Copilot legacy alias)",
+          "name": "POST /api/auth/login  (Copilot device flow, same as provider:add copilot)",
           "request": { "method": "POST", "url": "{{baseUrl}}/api/auth/login" },
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Status 200 or 400', function () {", "  pm.expect([200, 400]).to.include(pm.response.code);", "});"] } }]
         },

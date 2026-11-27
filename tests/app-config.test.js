@@ -162,8 +162,8 @@ test("GET /api/config returns all variables", async () => {
   const autoEscalate = body.variables.find((v) => v.key === "LLMPROXY_AUTO_ESCALATE");
   assert.equal(autoEscalate, undefined, "LLMPROXY_AUTO_ESCALATE should be removed");
 
-  const statsKey = body.variables.find((v) => v.key === "LLMPROXY_LLM_STATS_API_KEY");
-  assert.ok(statsKey, "LLMPROXY_LLM_STATS_API_KEY should be listed");
+  const statsKey = body.variables.find((v) => v.key === "LLMPROXY_SENDGRID_API_KEY");
+  assert.ok(statsKey, "LLMPROXY_SENDGRID_API_KEY should be listed");
   assert.equal(statsKey.scope, "project");
   assert.equal(statsKey.value, "");
 });
@@ -242,28 +242,6 @@ test("POST /api/config/ANTHROPIC_BASE_URL writes to project settings", async () 
   const raw = JSON.parse(fs.readFileSync(claudeSettingsFile, "utf8"));
   assert.equal(raw.env.ANTHROPIC_BASE_URL, "http://localhost:7045");
 });
-
-test("POST /api/config/LLMPROXY_LLM_STATS_API_KEY with scope=global writes to global Claude settings", async () => {
-  const app = makeApp();
-  const originalHome = process.env.HOME;
-  process.env.HOME = homeDir;
-  try {
-    const { status, body } = await fetchFromApp(app, "POST", "/api/config/LLMPROXY_LLM_STATS_API_KEY", {
-      value: "sk-global-demo",
-      scope: "global",
-    });
-    assert.equal(status, 200);
-    assert.equal(body.success, true);
-    assert.equal(body.restarting, false);
-
-    const raw = JSON.parse(fs.readFileSync(globalClaudeSettingsFile, "utf8"));
-    assert.equal(raw.env.LLMPROXY_LLM_STATS_API_KEY, "sk-global-demo");
-  } finally {
-    process.env.HOME = originalHome;
-  }
-});
-
-// ─── Scope enforcement ────────────────────────────────────────────────────────
 
 test("POST /api/config/:key with wrong scope returns error", async () => {
   const app = makeApp();

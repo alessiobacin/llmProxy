@@ -408,11 +408,12 @@ export {
 // ---------------------------------------------------------------------------
 
 function anthropicErrorToOpenAI(payload: unknown): unknown {
-  const error = (payload as { error?: { type?: string; message?: string } } | null)?.error;
+  const error = (payload as { error?: { type?: string; message?: string; code?: unknown } } | null)?.error;
   if (!error || typeof error !== "object") return payload;
   const type = String(error.type ?? "api_error");
   const message = String(error.message ?? "request failed");
-  const code = type === "authentication_error" ? "invalid_api_key" : type === "invalid_request_error" ? "invalid_request_error" : null;
+  const explicitCode = typeof error.code === "string" && error.code ? error.code : null;
+  const code = explicitCode ?? (type === "authentication_error" ? "invalid_api_key" : type === "invalid_request_error" ? "invalid_request_error" : null);
   return {
     error: {
       message,

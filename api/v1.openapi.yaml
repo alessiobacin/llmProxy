@@ -106,9 +106,6 @@ components:
         max_tokens: {type: integer}
         stream: {type: boolean}
         system: {oneOf: [{type: string}, {type: array}]}
-        shortAnswer:
-          type: boolean
-          description: When true, llmproxy injects a concise-answer instruction before forwarding the request upstream.
       required: [model, messages]
     AnthropicMessagesResponse:
       type: object
@@ -359,7 +356,7 @@ paths:
   /api/auth/login:
     post:
       tags: [control-plane]
-      summary: Legacy login alias for the GitHub Copilot device flow.
+      summary: Start the GitHub Copilot device flow (same as `llmproxy provider:add copilot`).
       responses:
         "200":
           description: CLI-style command response.
@@ -598,6 +595,62 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CliCommandResponse'
+  /api/providers/groups:
+    get:
+      tags: [control-plane]
+      summary: Groups of accounts serving the same LLM (automatic by default model, or explicit via the provider `group` field).
+      responses:
+        "200":
+          description: Group list.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        explicit: { type: boolean }
+                        label: { type: string, description: "Id to use as `model`, i.e. group:<name>" }
+                        models: { type: array, items: { type: string } }
+                        members: { type: array, items: { type: string } }
+  /api/providers/load:
+    get:
+      tags: [control-plane]
+      summary: Live provider load-balancer state (in-flight requests, cooldowns, counters) and its configuration.
+      responses:
+        "200":
+          description: Load-balancer snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config:
+                    type: object
+                    properties:
+                      maxConcurrent: { type: integer, minimum: 0 }
+                      queueMs: { type: integer, minimum: 0 }
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        inFlight: { type: integer }
+                        maxConcurrent: { type: integer }
+                        cooling: { type: boolean }
+                        cooldownRemainingMs: { type: integer }
+                        consecutiveFailures: { type: integer }
+                        failures: { type: integer }
+                        successes: { type: integer }
+                        lastStatus: { type: [integer, "null"] }
+                        lastKind: { type: [string, "null"] }
+                        lastError: { type: [string, "null"] }
+                        lastFailureAt: { type: [integer, "null"] }
   /api/providers/available:
     get:
       tags: [control-plane]
@@ -893,7 +946,7 @@ paths:
       description: |
         OpenAI-shaped endpoint for generic clients (opencode, OpenRouter/z.ai/Moonshot-style, LangChain).
         Request and response bodies, streaming chunks and errors follow the OpenAI shapes. The `model`
-        id is qualified as `provider:model` (see `GET /v1/models`); a bare model id falls back to the
+        id is a catalog id (`llmproxy`, `group:<name>`, `<model>@<account id>`; see `GET /v1/models`); a bare model id falls back to the
         normal provider/fallback order. Errors use the OpenAI envelope
         `{error: {message, type, code}}` (e.g. 401 → type `authentication_error`, code `invalid_api_key`).
       requestBody:
@@ -906,7 +959,7 @@ paths:
               properties:
                 model:
                   type: string
-                  description: Qualified model id `provider:model` (from GET /v1/models) or bare model id.
+                  description: Catalog id from GET /v1/models (`llmproxy`, `group:<name>`, `<model>@<account id>`), legacy `provider:model`, or bare model id.
                 messages:
                   type: array
                   description: OpenAI chat messages (system/user/assistant/tool roles are translated to the upstream protocol).
@@ -993,7 +1046,7 @@ paths:
               properties:
                 model:
                   type: string
-                  description: Qualified model id `provider:model` (from GET /v1/models) or bare model id.
+                  description: Catalog id from GET /v1/models (`llmproxy`, `group:<name>`, `<model>@<account id>`), legacy `provider:model`, or bare model id.
                 instructions:
                   type: string
                   description: System-level instructions, mapped to the upstream system prompt.
@@ -1389,8 +1442,9 @@ paths:
       summary: List available models (OpenAI-compatible catalog).
       description: |
         Public endpoint (no authentication required), following the OpenAI convention that
-        clients fetch the model catalog without credentials. Returns every configured provider
-        default model, deduplicated by model id.
+        clients fetch the model catalog without credentials. Returns `llmproxy` (auto), one
+        `group:<name>` entry per group of accounts serving the same LLM, and one
+        `<model>@<account id>` entry per configured account.
       responses:
         "200":
           description: Model catalog.

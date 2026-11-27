@@ -1,4 +1,22 @@
 {
+  "0.3.134": {
+    "it": [
+      "Bilancia le richieste parallele su più provider: limite di concorrenza per provider, cooldown dopo 429/402/401/403/5xx (con `Retry-After`), coda breve quando tutti sono occupati e fallback che rispetta la capacità. Nuove variabili hot-reloadable `LLMPROXY_PROVIDER_MAX_CONCURRENT` e `LLMPROXY_PROVIDER_QUEUE_MS`, stato live su `GET /api/providers/load`.",
+      "Rende più robusto il riordino automatico: probe di velocità con mediana su tre campioni, errori e warning nel log del servizio, avvio garantito dal server e hot-reload di `LLMPROXY_REORDERING`.",
+      "Rimuove codice e documentazione obsoleti: compressione prompt LLMLingua (e il suo ambiente Python), sink MongoDB e dipendenza `mongodb`, variabili `SENDGRID_*` senza prefisso, alias `llmproxy login` e `llmproxy install:persistent`, liste di migrazione legacy, e il credito residuo inline nelle risposte (`LLMPROXY_PROVIDER_CREDIT_INLINE`; il `credit=` di `provider:list` resta).",
+      "Introduce i gruppi di LLM nel selettore: `GET /v1/models` propone `llmproxy` (auto), `group:<nome>` (tutti gli account con lo stesso LLM, con bilanciamento del carico) e `<modello>@<account>` (singolo account); nuovi `provider:groups`, `provider:update --group` e `GET /api/providers/groups`, errore `UNKNOWN_MODEL_GROUP` per i gruppi inesistenti.",
+      "Sposta in fondo all'ordine di chiamata gli account con quota o credito esauriti (da 15 minuti a 6 ore, rispettando il reset indicato dal provider) e salva lo stato nei riavvii; `POST /api/providers/load/reset` lo azzera. Corregge inoltre i modelli `muse-spark`: `tool_choice` forzato declassato ad `auto`, ragionamento ridotto con budget di token bassi, `finish_reason` `tool_calls` corretto.",
+      "Rimuove metering inline (`LLMPROXY_METERING_INLINE`), modalità risposta breve (`LLMPROXY_SHORT_ANSWER`/`shortAnswer`), auto-escalation dell'intent (`LLMPROXY_INTENT_ESCALATION*`, `LLMPROXY_INTENT_INFO_LINE`) e l'obbligo di `LLMPROXY_LLM_STATS_API_KEY`. Quando un account esaurisce quota o crediti, SendGrid invia la notifica `provider_credit_exhausted`."
+    ],
+    "en": [
+      "Balances parallel requests across providers: per-provider concurrency limit, cooldown after 429/402/401/403/5xx (honouring `Retry-After`), a short queue when every provider is busy, and capacity-aware failover. New hot-reloadable `LLMPROXY_PROVIDER_MAX_CONCURRENT` and `LLMPROXY_PROVIDER_QUEUE_MS`, live state at `GET /api/providers/load`.",
+      "Hardens automatic provider reordering: speed probes use the median of three samples, errors and warnings reach the service log, the server always starts it, and `LLMPROXY_REORDERING` hot-reloads.",
+      "Removes obsolete code and documentation: LLMLingua prompt compression (and its Python environment), the MongoDB sink and the `mongodb` dependency, unprefixed `SENDGRID_*` variables, the `llmproxy login` and `llmproxy install:persistent` aliases, and legacy migration lists, and the inline residual credit in replies (`LLMPROXY_PROVIDER_CREDIT_INLINE`; `credit=` in `provider:list` stays).",
+      "Adds LLM groups to the model selector: `GET /v1/models` offers `llmproxy` (auto), `group:<name>` (every account serving the same LLM, load-balanced) and `<model>@<account>` (single account); new `provider:groups`, `provider:update --group` and `GET /api/providers/groups`, plus the `UNKNOWN_MODEL_GROUP` error for unknown groups.",
+      "Moves accounts out of quota or credit to the bottom of the call order (15 minutes to 6 hours, honouring the provider's announced reset) and keeps that state across restarts; `POST /api/providers/load/reset` clears it. Also fixes `muse-spark` models: forced `tool_choice` is downgraded to `auto`, reasoning is reduced for small token budgets, and `finish_reason` is correctly `tool_calls`.",
+      "Removes inline metering (`LLMPROXY_METERING_INLINE`), short-answer mode (`LLMPROXY_SHORT_ANSWER`/`shortAnswer`), intent auto-escalation (`LLMPROXY_INTENT_ESCALATION*`, `LLMPROXY_INTENT_INFO_LINE`) and the mandatory `LLMPROXY_LLM_STATS_API_KEY`. When an account runs out of quota or credits, SendGrid sends a `provider_credit_exhausted` notification."
+    ]
+  },
   "0.3.133": {
     "it": [
       "Allinea il benchmark di `provider:list` al routing dinamico OpenCode Go, eliminando gli errori falsi su modelli Messages, Chat Completions e Responses."

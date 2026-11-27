@@ -64,7 +64,7 @@ La collection è organizzata in 4 cartelle:
 - `version` → `GET /api/version`
 - `help` / `help <command>` → `GET /api/help`
 - `setup` → `GET /api/setup`
-- `login` (legacy alias for Copilot only) → `POST /api/auth/login`
+- _(REST only)_ Copilot device flow → `POST /api/auth/login`
 - `logout` → `POST /api/auth/logout`
 - `status` → `GET /api/service/status`
 - `service:start` → `POST /api/service/start`
@@ -113,8 +113,6 @@ Endpoint non equivalenti alla CLI (solo API runtime/platform):
 - I test della collection usano assert tolleranti (`200/400`, `200/401`) per accomodare ambienti autenticati e non autenticati.
 - `GET /auth/status` now reports `authenticated=true` when at least one provider is configured, including API-key providers. It is no longer Copilot-only.
 - Le risposte LLM riuscite tramite llmProxy aggiungono una riga iniziale con provider/modello effettivamente usati e un footer finale con le statistiche token della richiesta. La collection lo verifica su `POST /v1/messages`.
-- La request `POST /v1/messages` puo` includere `shortAnswer: true` per chiedere una risposta piu` concisa; in alternativa puoi renderlo il default del progetto con `LLMPROXY_SHORT_ANSWER=1` in `.claude/settings.json`.
-- Per testare la configurazione via REST, imposta `configScope` a `project`, `global` oppure `service`. Esempio: `configScope=global`, `configKey=LLMPROXY_LLM_STATS_API_KEY`, `configValue=your-free-key`, poi ripeti la request `POST /api/config/:key`.
 - Per testare le notifiche progetto, prova `configKey=LLMPROXY_SENDGRID_TO_MESSAGE_TYPE` e `configValue=service_unreachable,provider_error`.
 - `scope=global` scrive e legge i default utente in `~/.claude/settings.json`; `scope=project` lavora nel `.claude/settings.json` del progetto corrente; `scope=service` agisce sulla configurazione persistente del servizio.
 - La request `POST /api/claude/setup` usa un indice numerico (`claudeSetupModelIndex`) coerente con la CLI attuale, non il nome raw del modello.

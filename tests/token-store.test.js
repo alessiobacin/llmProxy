@@ -179,3 +179,42 @@ test("token store loads legacy api-key providers saved without access_token", { 
   assert.equal(store.getProvider("nvidia").access_token, "nvapi-legacy");
   assert.equal(store.getProvider("openrouter").access_token, "sk-or-legacy");
 });
+
+test("token store persists the model group of a provider and normalizes its name", { concurrency: false }, () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-group-"));
+  const tokenFile = path.join(tempRoot, "copilot-token.json");
+  const store = createTokenStore({ filePath: tokenFile });
+
+  store.saveProvider("opencode-go-a", {
+    access_token: "token-a", token_type: "api_key", scope: "api_key", provider: "opencode-go", auth_type: "api_key",
+    default_model: "muse-spark-1.3-contributor", group: "  Team Meta ",
+  }, { name: "A" });
+  store.saveProvider("opencode-go-b", {
+    access_token: "token-b", token_type: "api_key", scope: "api_key", provider: "opencode-go", auth_type: "api_key",
+    default_model: "muse-spark-1.3-contributor",
+  }, { name: "B" });
+
+  const reloaded = createTokenStore({ filePath: tokenFile });
+  assert.equal(reloaded.getProvider("opencode-go-a").group, "team-meta");
+  assert.equal(reloaded.getProvider("opencode-go-b").group, undefined);
+});
+
+test("provider:update can set, change and clear the group", { concurrency: false }, () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-group-update-"));
+  const store = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
+  store.saveProvider("opencode-go-a", {
+    access_token: "token-a", token_type: "api_key", scope: "api_key", provider: "opencode-go", auth_type: "api_key",
+    default_model: "deepseek-v4.1-flash",
+  }, { name: "A" });
+
+  assert.equal(store.updateProvider("opencode-go-a", { group: "Veloci" }).group, "veloci");
+  assert.equal(store.getProvider("opencode-go-a").group, "veloci");
+  assert.equal(store.updateProvider("opencode-go-a", { group: "lenti" }).group, "lenti");
+  const cleared = store.updateProvider("opencode-go-a", { group: "" });
+  assert.equal(cleared.group, undefined);
+  assert.equal(store.getProvider("opencode-go-a").group, undefined);
+  store.updateProvider("opencode-go-a", { group: "x" });
+  assert.equal(store.updateProvider("opencode-go-a", { group: null }).group, undefined);
+  assert.throws(() => store.updateProvider("opencode-go-a", { group: "group:" }), /gruppo/i);
+  assert.throws(() => store.updateProvider("missing", { group: "x" }), /non trovato/i);
+});

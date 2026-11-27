@@ -34,7 +34,7 @@ flowchart TD
   HIER -- "sì → contesto multitenancy obbligatorio (billing)" --> HC{"Valid hierarchy: project→client→agency→user?"}
   HC -- "mancante/invalido" --> HE["400 HIERARCHY_CONTEXT REQUIRED / INVALID"]
   HC -- "valido / master:*" --> ANTH["Pipeline Anthropic handleMessages"]
-  HIER -- "no (legacy /v1/messages)" --> ANTH
+  HIER -- "no (standalone /v1/messages)" --> ANTH
 
   O1 --> OPENAI["Traduci OpenAI → Anthropic openAIRequestToAnthropic"]
   O2 --> OPENAI["Traduci OpenAI → Anthropic openAIRequestToAnthropic"]
@@ -114,18 +114,16 @@ flowchart TD
   RESP --> AUG{"Augmentazione inline per projectSettings"}
   AUG --> AUG1["LLMPROXY_METERING_INLINE: metering/token"]
   AUG --> AUG2["LLMPROXY_INFERENCE_INFO_INLINE: provider+modello (default 1)"]
-  AUG --> AUG3["LLMPROXY_PROVIDER_CREDIT_INLINE: credito/costo"]
   AUG --> AUG4["LLMPROXY_SHORT_ANSWER: risposta breve + istruzione di sistema"]
 
   AUG1 --> METER{"LLMPROXY_MODE"}
   AUG2 --> METER{"LLMPROXY_MODE"}
-  AUG3 --> METER{"LLMPROXY_MODE"}
   AUG4 --> METER{"LLMPROXY_MODE"}
 
   subgraph METSINK["SINK METERING"]
     M0["Auth stats: LLMPROXY_LLM_STATS_API_KEY (mandatoria per inference Claude Code)"]
     M1["platform: db-layer DBLAYER_URL + event-bus EVENTBUS_URL — Warning header se irraggiungibile"]
-    M2["standalone: MongoDB LLMPROXY_MONGODB_CONNECTION_STRING o JSONL"]
+    M2["standalone: JSONL locale"]
   end
   METER -- "stats/api key" --> M0
 
@@ -159,7 +157,7 @@ flowchart TD
     R5["5️⃣ REORDERING\nLLMPROXY_REORDERING={price,power,speed} ogni N minuti → setProviderOrder\n(price: cloudprice, power: coding_index, speed: probe latenza)\nelse ordine manuale llmproxy provider:order"]
     R6["6️⃣ PROTOCOLLO UPSTREAM\nopenai-chat Bearer · anthropic-messages x-api-key \n· copilot device-flow OAuth · endpoint_variant/proxy/rotation"]
     R7["7️⃣ AUGMENTAZIONE INLINE\nmetering · inference_info · provider_credit · short_answer"]
-    R8["8️⃣ SINK+FORMATO\nMODE platform db-layer/event-bus | standalone MongoDB/JSONL\noutput OpenAI↔Anthropic conversion"]
+    R8["8️⃣ SINK+FORMATO\nMODE platform db-layer/event-bus | standalone JSONL\noutput OpenAI↔Anthropic conversion"]
   end
 
   DONE -. "riepilogo" .-> RLOG

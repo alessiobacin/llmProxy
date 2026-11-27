@@ -95,7 +95,7 @@ flowchart TD
     MF["LLMPROXY_MODE"]
     MF -- "stats/api key" --> M0["LLMPROXY_LLM_STATS_API_KEY (statistiche auth)"]
     MF -- "platform" --> M1["db-layer DBLAYER_URL + event-bus EVENTBUS_URL"]
-    MF -- "standalone" --> M2["MongoDB LLMPROXY_MONGODB_CONNECTION_STRING o JSONL"]
+    MF -- "standalone" --> M2["JSONL locale"]
   end
 
   EXTRA --> MET

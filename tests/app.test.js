@@ -4,20 +4,16 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-process.env.LLMPROXY_METERING_INLINE = "true";
 process.env.LLMPROXY_INFERENCE_INFO_INLINE = "true";
-process.env.LLMPROXY_PROVIDER_CREDIT_INLINE = "false";
-process.env.LLMPROXY_INTENT_ESCALATION = "0";
 const TEST_HOME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-home-"));
 fs.mkdirSync(path.join(TEST_HOME_DIR, ".claude"), { recursive: true });
 fs.writeFileSync(path.join(TEST_HOME_DIR, ".claude", "settings.json"), JSON.stringify({
   env: {
-    LLMPROXY_LLM_STATS_API_KEY: "sk-test-global",
   },
 }, null, 2));
 process.env.HOME = TEST_HOME_DIR;
 
-const { createApp } = require("../lib/app");
+const { createApp, startServer } = require("../lib/app");
 const { API_KEY_PROVIDER_CONFIGS } = require("../lib/copilot-proxy");
 const { createTokenStore } = require("../lib/token-store");
 const { createProviderRegistry } = require("../lib/provider-registry");
@@ -35,6 +31,30 @@ async function withServer(app, callback) {
     await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
 }
+
+test("startServer initializes provider reordering with its internally-created token store", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-start-reordering-"));
+  const { app, server } = await startServer({
+    dataRoot: tempRoot,
+    host: "127.0.0.1",
+    port: 0,
+    env: {
+      LLMPROXY_RUNTIME_PROFILE: "development",
+      LLMPROXY_REORDERING: "price",
+      LLMPROXY_REORDERING_MINUTES: "60",
+    },
+    fetchFn: async () => ({ ok: false }),
+  });
+
+  try {
+    assert.ok(app.locals.tokenStore);
+    assert.ok(app.locals.providerReordering);
+    assert.equal(app.locals.providerReordering.isRunning(), true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.equal(app.locals.providerReordering.isRunning(), false);
+});
 
 function withInferenceMetadata(text, providerId, modelUsed, promptTokens = 0, completionTokens = 0, options = {}) {
   const { header = true, footer = true, reason } = options;
@@ -74,10 +94,6 @@ function withInferenceMetadata(text, providerId, modelUsed, promptTokens = 0, co
     parts.push(headerStr);
   }
   parts.push(text);
-  if (footer) {
-    // Production format: [llmproxy] provider/model (req X, in Y, out Z) | provider/model (in: Y/d, out: Z/d - in: 0/w, out: 0/w)
-    parts.push(`[llmproxy] ${providerId}/${modelUsed} (req ${requestTokens}, in ${promptTokens}, out ${completionTokens}) | ${providerId}/${modelUsed} (in: ${promptTokens}/d, out: ${completionTokens}/d - in: 0/w, out: 0/w)`);
-  }
   return parts.join("\n\n");
 }
 
@@ -162,187 +178,6 @@ test("auth status endpoint is also available in platform mode", async () => {
     const authPayload = await authResponse.json();
     assert.equal(authResponse.status, 200);
     assert.equal(authPayload.authenticated, true);
-  });
-});
-
-test("messages endpoint returns a static non-stream response when project LLMPROXY_LLM_STATS_API_KEY is missing", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-llm-stats-required-"));
-  const claudeDir = path.join(tempRoot, ".claude");
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "",
-    },
-  }, null, 2));
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    fetchFn: async () => {
-      throw new Error("fetch should not run when LLMPROXY_LLM_STATS_API_KEY is missing");
-    },
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": tempRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(payload.type, "message");
-    assert.match(payload.content[0].text, /LLMPROXY_LLM_STATS_API_KEY is mandatory/i);
-    assert.match(payload.content[0].text, /llm-stats\.com\/developer/i);
-  });
-});
-
-test("messages endpoint returns a static streaming response when project LLMPROXY_LLM_STATS_API_KEY is missing", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-llm-stats-required-stream-"));
-  const claudeDir = path.join(tempRoot, ".claude");
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "",
-    },
-  }, null, 2));
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    fetchFn: async () => {
-      throw new Error("fetch should not run when LLMPROXY_LLM_STATS_API_KEY is missing");
-    },
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": tempRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: true,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.text();
-    assert.equal(response.status, 200);
-    assert.match(payload, /event: content_block_delta/);
-    assert.match(payload, /LLMPROXY_LLM_STATS_API_KEY is mandatory/i);
-    assert.match(payload, /llm-stats\.com\/developer/i);
-  });
-});
-
-test("messages endpoint accepts the global Claude LLMPROXY_LLM_STATS_API_KEY when the project key is absent", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-global-llm-stats-fallback-"));
-  const homeDir = path.join(tempRoot, "home");
-  const projectRoot = path.join(tempRoot, "workspace");
-  const claudeDir = path.join(projectRoot, ".claude");
-  const globalClaudeDir = path.join(homeDir, ".claude");
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-global-fallback" });
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.mkdirSync(globalClaudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-    },
-  }, null, 2));
-  fs.writeFileSync(path.join(globalClaudeDir, "settings.json"), JSON.stringify({
-    env: {
-      LLMPROXY_LLM_STATS_API_KEY: "sk-global-demo",
-    },
-  }, null, 2));
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    env: { ...process.env, HOME: homeDir },
-    tokenStore,
-    fetchFn: async () => ({
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          id: "resp-1",
-          choices: [{ message: { role: "assistant", content: "pong" } }],
-          usage: { prompt_tokens: 1, completion_tokens: 1 },
-        };
-      },
-    }),
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": projectRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(payload.type, "message");
-    assert.doesNotMatch(payload.content[0].text, /LLMPROXY_LLM_STATS_API_KEY is mandatory/i);
-  });
-});
-
-test("messages endpoint blocks inference when LLMPROXY_LLM_STATS_API_KEY is missing from both project and global Claude settings", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-global-llm-stats-missing-"));
-  const homeDir = path.join(tempRoot, "home");
-  const projectRoot = path.join(tempRoot, "workspace");
-  fs.mkdirSync(projectRoot, { recursive: true });
-  fs.mkdirSync(path.join(homeDir, ".claude"), { recursive: true });
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    env: { ...process.env, HOME: homeDir },
-    fetchFn: async () => {
-      throw new Error("fetch should not run when LLMPROXY_LLM_STATS_API_KEY is missing everywhere");
-    },
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": projectRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.match(payload.content[0].text, /LLMPROXY_LLM_STATS_API_KEY is mandatory/i);
   });
 });
 
@@ -432,7 +267,6 @@ test("messages endpoint follows the order persisted by an LLMPROXY_REORDERING pr
     model: "llm-proxy",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       LLMPROXY_INFERENCE_INFO_INLINE: "1",
     },
   }, null, 2));
@@ -482,91 +316,10 @@ test("messages endpoint follows the order persisted by an LLMPROXY_REORDERING pr
   });
 });
 
-test("messages endpoint honors LLMPROXY_METERING_INLINE from Claude project settings", async () => {
-  const previousInlineEnv = process.env.LLMPROXY_METERING_INLINE;
-  const previousInferenceEnv = process.env.LLMPROXY_INFERENCE_INFO_INLINE;
-  process.env.LLMPROXY_METERING_INLINE = "0";
-  process.env.LLMPROXY_INFERENCE_INFO_INLINE = "0";
-
-  try {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-project-inline-metering-"));
-    const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-    tokenStore.save({ access_token: "token-project-inline" });
-
-    const workspaceRoot = path.join(tempRoot, "workspace");
-    const claudeDir = path.join(workspaceRoot, ".claude");
-    fs.mkdirSync(claudeDir, { recursive: true });
-    fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-      model: "llm-proxy",
-      env: {
-        ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-        LLMPROXY_LLM_STATS_API_KEY: "sk-test",
-        LLMPROXY_METERING_INLINE: "1",
-      },
-    }, null, 2));
-
-    const fetchFn = async () => ({
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          model: "claude-sonnet-4.5",
-          choices: [
-            {
-              message: { content: "pong from project inline" },
-              finish_reason: "stop",
-            },
-          ],
-          usage: { prompt_tokens: 9, completion_tokens: 4 },
-        };
-      },
-    });
-
-    const app = createApp({
-      dataRoot: tempRoot,
-      tokenStore,
-      fetchFn,
-    });
-
-    await withServer(app, async (baseUrl) => {
-      const response = await fetch(`${baseUrl}/v1/messages`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-project-path": workspaceRoot,
-        },
-        body: JSON.stringify({
-          model: "claude-sonnet-4-5",
-          stream: false,
-          max_tokens: 64,
-          messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-        }),
-      });
-
-      const payload = await response.json();
-      assert.equal(response.status, 200);
-      assert.equal(payload.content[0].text, withInferenceMetadata("pong from project inline", "default", "claude-sonnet-4.5", 9, 4, {
-        header: false,
-      }));
-    });
-  } finally {
-    if (previousInlineEnv === undefined) {
-      delete process.env.LLMPROXY_METERING_INLINE;
-    } else {
-      process.env.LLMPROXY_METERING_INLINE = previousInlineEnv;
-    }
-    if (previousInferenceEnv === undefined) {
-      delete process.env.LLMPROXY_INFERENCE_INFO_INLINE;
-    } else {
-      process.env.LLMPROXY_INFERENCE_INFO_INLINE = previousInferenceEnv;
-    }
-  }
-});
-
 test("messages endpoint honors LLMPROXY_INFERENCE_INFO_INLINE from Claude project settings", async () => {
-  const previousInlineEnv = process.env.LLMPROXY_METERING_INLINE;
+  const previousInlineEnv = process.env.LLMPROXY_INFERENCE_INFO_INLINE;
   const previousInferenceEnv = process.env.LLMPROXY_INFERENCE_INFO_INLINE;
-  process.env.LLMPROXY_METERING_INLINE = "0";
+  process.env.LLMPROXY_INFERENCE_INFO_INLINE = "0";
   process.env.LLMPROXY_INFERENCE_INFO_INLINE = "0";
 
   try {
@@ -581,7 +334,6 @@ test("messages endpoint honors LLMPROXY_INFERENCE_INFO_INLINE from Claude projec
       model: "llm-proxy",
       env: {
         ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-        LLMPROXY_LLM_STATS_API_KEY: "sk-test",
         LLMPROXY_INFERENCE_INFO_INLINE: "1",
       },
     }, null, 2));
@@ -633,9 +385,9 @@ test("messages endpoint honors LLMPROXY_INFERENCE_INFO_INLINE from Claude projec
     });
   } finally {
     if (previousInlineEnv === undefined) {
-      delete process.env.LLMPROXY_METERING_INLINE;
+      delete process.env.LLMPROXY_INFERENCE_INFO_INLINE;
     } else {
-      process.env.LLMPROXY_METERING_INLINE = previousInlineEnv;
+      process.env.LLMPROXY_INFERENCE_INFO_INLINE = previousInlineEnv;
     }
     if (previousInferenceEnv === undefined) {
       delete process.env.LLMPROXY_INFERENCE_INFO_INLINE;
@@ -646,9 +398,9 @@ test("messages endpoint honors LLMPROXY_INFERENCE_INFO_INLINE from Claude projec
 });
 
 test("messages endpoint does not inherit inline flags from process env when Claude settings omit them", async () => {
-  const previousInlineEnv = process.env.LLMPROXY_METERING_INLINE;
+  const previousInlineEnv = process.env.LLMPROXY_INFERENCE_INFO_INLINE;
   const previousInferenceEnv = process.env.LLMPROXY_INFERENCE_INFO_INLINE;
-  process.env.LLMPROXY_METERING_INLINE = "1";
+  process.env.LLMPROXY_INFERENCE_INFO_INLINE = "1";
   process.env.LLMPROXY_INFERENCE_INFO_INLINE = "1";
 
   try {
@@ -663,7 +415,6 @@ test("messages endpoint does not inherit inline flags from process env when Clau
       model: "llm-proxy",
       env: {
         ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-        LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       },
     }, null, 2));
 
@@ -711,9 +462,9 @@ test("messages endpoint does not inherit inline flags from process env when Clau
     });
   } finally {
     if (previousInlineEnv === undefined) {
-      delete process.env.LLMPROXY_METERING_INLINE;
+      delete process.env.LLMPROXY_INFERENCE_INFO_INLINE;
     } else {
-      process.env.LLMPROXY_METERING_INLINE = previousInlineEnv;
+      process.env.LLMPROXY_INFERENCE_INFO_INLINE = previousInlineEnv;
     }
     if (previousInferenceEnv === undefined) {
       delete process.env.LLMPROXY_INFERENCE_INFO_INLINE;
@@ -780,245 +531,6 @@ test("messages endpoint appends provider and model footer to streaming responses
   });
 });
 
-test("messages endpoint preserves inline provider and metering metadata for non-stream tool_use replies", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-tool-use-inline-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-tool-use" });
-  const meteringSink = {
-    records: [],
-    async record(record) {
-      this.records.push(record);
-    },
-  };
-
-  const fetchFn = async () => ({
-    ok: true,
-    status: 200,
-    async json() {
-      return {
-        model: "claude-sonnet-4.5",
-        choices: [
-          {
-            message: {
-              content: "",
-              tool_calls: [
-                {
-                  id: "call_1",
-                  type: "function",
-                  function: {
-                    name: "Bash",
-                    arguments: "{\"command\":\"pwd\"}",
-                  },
-                },
-              ],
-            },
-            finish_reason: "tool_calls",
-          },
-        ],
-        usage: { prompt_tokens: 11, completion_tokens: 5 },
-      };
-    },
-  });
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-    meteringSink,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.json();
-    assert.equal(response.status, 200);
-    assert.equal(payload.stop_reason, "tool_use");
-    assert.equal(payload.content[0].type, "text");
-    assert.match(payload.content[0].text, /\[llmp\] provider: default \| model: claude-sonnet-4\.5/);
-    assert.equal(payload.content[1].type, "tool_use");
-    assert.equal(payload.content.at(-1).type, "text");
-    assert.match(payload.content.at(-1).text, /\[llmproxy\] default\/claude-sonnet-4\.5 \(req 16, in 11, out 5\)/);
-    assert.equal(meteringSink.records.length, 1);
-    assert.equal(meteringSink.records[0].provider, "default");
-  });
-});
-
-test("messages endpoint preserves inline provider and metering metadata for streaming tool_use replies", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-stream-tool-use-inline-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-stream-tool-use" });
-  const meteringSink = {
-    records: [],
-    async record(record) {
-      this.records.push(record);
-    },
-  };
-
-  const encoder = new TextEncoder();
-  const fetchFn = async () => ({
-    ok: true,
-    status: 200,
-    body: new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-          model: "claude-sonnet-4.5",
-          choices: [{
-            delta: {
-              tool_calls: [
-                {
-                  index: 0,
-                  id: "call_1",
-                  type: "function",
-                  function: { name: "Bash", arguments: "{\"command\":\"pwd\"}" },
-                },
-              ],
-            },
-            finish_reason: null,
-          }],
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-          model: "claude-sonnet-4.5",
-          choices: [{ finish_reason: "tool_calls", delta: {} }],
-          usage: { prompt_tokens: 7, completion_tokens: 3 },
-        })}\n\n`));
-        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        controller.close();
-      },
-    }),
-  });
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-    meteringSink,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: true,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.text();
-    assert.equal(response.status, 200);
-    assert.match(payload, /\[llmp\] provider: default \| model: claude-sonnet-4\.5/);
-    assert.match(payload, /\[llmproxy\] default\/claude-sonnet-4\.5 \(req 10, in 7, out 3\)/);
-    assert.match(payload, /"type":"tool_use"/);
-    assert.match(payload, /"stop_reason":"tool_use"/);
-    assert.equal(meteringSink.records.length, 1);
-    assert.equal(meteringSink.records[0].provider, "default");
-  });
-});
-
-test("messages endpoint preserves inline provider and metering metadata for anthropic tool_use streams", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-anthropic-tool-use-inline-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.saveProvider("opencode-go", {
-    access_token: "token-opencode-go",
-    token_type: "api_key",
-    scope: "api_key",
-    provider: "opencode-go",
-    auth_type: "api_key",
-    default_model: "minimax-m3",
-  }, { name: "OpenCode Go" });
-  const meteringSink = {
-    records: [],
-    async record(record) {
-      this.records.push(record);
-    },
-  };
-
-  const encoder = new TextEncoder();
-  const fetchFn = async () => ({
-    ok: true,
-    status: 200,
-    body: new ReadableStream({
-      start(controller) {
-        controller.enqueue(encoder.encode(`event: message_start\ndata: ${JSON.stringify({
-          type: "message_start",
-          message: {
-            id: "msg_1",
-            type: "message",
-            role: "assistant",
-            content: [],
-            model: "minimax-m3",
-            stop_reason: null,
-            stop_sequence: null,
-            usage: { input_tokens: 0, output_tokens: 0 },
-          },
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`event: content_block_start\ndata: ${JSON.stringify({
-          type: "content_block_start",
-          index: 0,
-          content_block: { type: "tool_use", id: "toolu_1", name: "Bash", input: {} },
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`event: content_block_delta\ndata: ${JSON.stringify({
-          type: "content_block_delta",
-          index: 0,
-          delta: { type: "input_json_delta", partial_json: "{\"command\":\"pwd\"}" },
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`event: content_block_stop\ndata: ${JSON.stringify({
-          type: "content_block_stop",
-          index: 0,
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`event: message_delta\ndata: ${JSON.stringify({
-          type: "message_delta",
-          delta: { stop_reason: "tool_use", stop_sequence: null },
-          usage: { input_tokens: 4, output_tokens: 2 },
-        })}\n\n`));
-        controller.enqueue(encoder.encode(`event: message_stop\ndata: ${JSON.stringify({ type: "message_stop" })}\n\n`));
-        controller.close();
-      },
-    }),
-  });
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-    meteringSink,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        provider: "opencode-go",
-        model: "minimax-m3",
-        stream: true,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    const payload = await response.text();
-    assert.equal(response.status, 200);
-    assert.match(payload, /\[llmp\] provider: opencode-go \| model: minimax-m3/);
-    assert.match(payload, /\[llmproxy\] opencode-go\/minimax-m3 \(req 6, in 4, out 2\)/);
-    assert.match(payload, /"type":"tool_use"/);
-    assert.match(payload, /"stop_reason":"tool_use"/);
-    assert.equal(meteringSink.records.length, 1);
-    assert.equal(meteringSink.records[0].provider, "opencode-go");
-  });
-});
-
 test("messages endpoint counts tokens from a usage-only final streaming chunk", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-stream-usage-only-"));
   const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
@@ -1071,7 +583,6 @@ test("messages endpoint counts tokens from a usage-only final streaming chunk", 
     const payload = await response.text();
     assert.equal(response.status, 200);
     assert.match(payload, /pong stream/);
-    assert.match(payload, /\[llmproxy\] default\/qwen3\.7-max \(req 256, in 20, out 236\)/);
   });
 });
 
@@ -1899,7 +1410,7 @@ test("messages endpoint can fall back to every configurable API-key provider", a
           };
         }
 
-        if (providerConfig.protocol === "anthropic-messages") {
+        if (providerConfig.protocol === "anthropic-messages" || (providerId === "opencode-go" && body.model === "minimax-m3")) {
           return {
             ok: true,
             status: 200,
@@ -1976,11 +1487,13 @@ test("messages endpoint can fall back to every configurable API-key provider", a
         const fullPat =
           `^\\[llmp\\] provider n\\.2: ${providerId} \\| model: ${escModel}` +
           ` \\([^()]+ is returning: 400\\)\\n\\n` +
-          `served by ${providerId}\\n\\n` +
-          `\\[llmproxy\\] ${providerId}\\/${escModel} \\(req 5, in 3, out 2\\).+`;
+          `served by ${providerId}`;
         assert.match(payload.content[0].text, new RegExp(fullPat));
         assert.equal(calls.length, 2);
-        assert.equal(calls[1].url, providerConfig.chatCompletionsUrl || providerConfig.messagesUrl || providerConfig.responsesUrl);
+        const expectedUrl = providerId === "opencode-go" && expectedModel === "minimax-m3"
+          ? providerConfig.messagesUrl
+          : providerConfig.chatCompletionsUrl || providerConfig.messagesUrl || providerConfig.responsesUrl;
+        assert.equal(calls[1].url, expectedUrl);
         assert.equal(calls[1].model, expectedModel);
       });
     });
@@ -2312,7 +1825,6 @@ test("messages endpoint honors provider/model fallback lists from Claude setting
     model: "gpt-5.4",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       ANTHROPIC_DEFAULT_MODEL: "kimi-k2.5,zai-glm-5",
     },
   }, null, 2));
@@ -2377,7 +1889,6 @@ test("messages endpoint keeps deepseek model names intact from Claude settings",
     model: "ignored-by-settings",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       ANTHROPIC_DEFAULT_MODEL: "deepseek-v4-flash",
     },
   }, null, 2));
@@ -2450,7 +1961,6 @@ test("messages endpoint uses default models for providers not listed in Claude s
     model: "ignored",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       ANTHROPIC_DEFAULT_MODEL: "copilot:gpt-5.4",
     },
   }, null, 2));
@@ -2962,7 +2472,6 @@ test("messages endpoint ignores sticky Claude models when project settings deleg
     model: "llm-proxy",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
     },
   }, null, 2));
 
@@ -3040,7 +2549,6 @@ test("messages endpoint prefers the Claude project-configured model over the inc
   fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:5045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
       ANTHROPIC_DEFAULT_MODEL: "gpt-5.4",
     },
   }, null, 2));
@@ -3146,7 +2654,6 @@ test("messages endpoint ignores sticky Claude models when project settings deleg
     model: "llmProxy",
     env: {
       ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
     },
   }, null, 2));
 
@@ -3196,191 +2703,6 @@ test("messages endpoint ignores sticky Claude models when project settings deleg
     assert.equal(requestBodies.length, 1);
     assert.equal(requestBodies[0].model, "deepseek-v4-pro");
     assert.deepEqual(authHeaders, ["Bearer token-deepseek"]);
-  });
-});
-
-test("messages endpoint injects a short-answer system instruction from Claude project settings", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-short-answer-project-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-short-answer-project" });
-  const requestBodies = [];
-
-  const workspaceRoot = path.join(tempRoot, "workspace");
-  const claudeDir = path.join(workspaceRoot, ".claude");
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
-      LLMPROXY_SHORT_ANSWER: "1",
-    },
-  }, null, 2));
-
-  const fetchFn = async (_url, options = {}) => {
-    requestBodies.push(JSON.parse(String(options.body || "{}")));
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          model: "claude-sonnet-4.5",
-          choices: [
-            {
-              message: { content: "ok" },
-              finish_reason: "stop",
-            },
-          ],
-          usage: { prompt_tokens: 3, completion_tokens: 2 },
-        };
-      },
-    };
-  };
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": workspaceRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    assert.equal(response.status, 200);
-    assert.equal(requestBodies.length, 1);
-    assert.match(String(requestBodies[0].messages[0].content || ""), /Respond as briefly as possible/);
-    assert.equal("shortAnswer" in requestBodies[0], false);
-  });
-});
-
-test("messages endpoint defaults LLMPROXY_SHORT_ANSWER to off when unset", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-short-answer-default-off-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-short-answer-default-off" });
-  const requestBodies = [];
-
-  const fetchFn = async (_url, options = {}) => {
-    requestBodies.push(JSON.parse(String(options.body || "{}")));
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          model: "claude-sonnet-4.5",
-          choices: [
-            {
-              message: { content: "ok" },
-              finish_reason: "stop",
-            },
-          ],
-          usage: { prompt_tokens: 3, completion_tokens: 2 },
-        };
-      },
-    };
-  };
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    assert.equal(response.status, 200);
-    assert.equal(requestBodies.length, 1);
-    assert.doesNotMatch(String(requestBodies[0].messages[0].content || ""), /Respond as briefly as possible/);
-  });
-});
-
-test("messages endpoint lets a request disable project shortAnswer with shortAnswer false", async () => {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-short-answer-override-"));
-  const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
-  tokenStore.save({ access_token: "token-short-answer-override" });
-  const requestBodies = [];
-
-  const workspaceRoot = path.join(tempRoot, "workspace");
-  const claudeDir = path.join(workspaceRoot, ".claude");
-  fs.mkdirSync(claudeDir, { recursive: true });
-  fs.writeFileSync(path.join(claudeDir, "settings.json"), JSON.stringify({
-    model: "llmProxy",
-    env: {
-      ANTHROPIC_BASE_URL: "http://127.0.0.1:7045",
-      LLMPROXY_LLM_STATS_API_KEY: "sk-test",
-      LLMPROXY_SHORT_ANSWER: "true",
-    },
-  }, null, 2));
-
-  const fetchFn = async (_url, options = {}) => {
-    requestBodies.push(JSON.parse(String(options.body || "{}")));
-    return {
-      ok: true,
-      status: 200,
-      async json() {
-        return {
-          model: "claude-sonnet-4.5",
-          choices: [
-            {
-              message: { content: "ok" },
-              finish_reason: "stop",
-            },
-          ],
-          usage: { prompt_tokens: 3, completion_tokens: 2 },
-        };
-      },
-    };
-  };
-
-  const app = createApp({
-    dataRoot: tempRoot,
-    tokenStore,
-    fetchFn,
-  });
-
-  await withServer(app, async (baseUrl) => {
-    const response = await fetch(`${baseUrl}/v1/messages`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-project-path": workspaceRoot,
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-4-5",
-        stream: false,
-        shortAnswer: false,
-        max_tokens: 64,
-        messages: [{ role: "user", content: [{ type: "text", text: "Ping" }] }],
-      }),
-    });
-
-    assert.equal(response.status, 200);
-    assert.equal(requestBodies.length, 1);
-    assert.doesNotMatch(String(requestBodies[0].messages[0].content || ""), /Respond as briefly as possible/);
-    assert.equal("shortAnswer" in requestBodies[0], false);
   });
 });
 
@@ -3682,7 +3004,7 @@ test("model:set and config endpoints are exposed via REST", async () => {
     assert.equal(modelResponse.status, 200);
     assert.equal(modelPayload.success, true);
 
-    const configSetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SHORT_ANSWER`, {
+    const configSetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_FROM_EMAIL`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ projectPath: projectRoot, scope: "project", value: "1" }),
@@ -3691,21 +3013,21 @@ test("model:set and config endpoints are exposed via REST", async () => {
     assert.equal(configSetResponse.status, 200);
     assert.equal(configSetPayload.success, true);
 
-    const configGetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SHORT_ANSWER?scope=project&projectPath=${encodeURIComponent(projectRoot)}`);
+    const configGetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_FROM_EMAIL?scope=project&projectPath=${encodeURIComponent(projectRoot)}`);
     const configGetPayload = await configGetResponse.json();
     assert.equal(configGetResponse.status, 200);
     assert.equal(configGetPayload.success, true);
-    assert.match(configGetPayload.data.output, /project\.LLMPROXY_SHORT_ANSWER=1/);
+    assert.match(configGetPayload.data.output, /project\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
 
     const configListResponse = await fetch(`${baseUrl}/api/config?scope=project&projectPath=${encodeURIComponent(projectRoot)}`);
     const configListPayload = await configListResponse.json();
     assert.equal(configListResponse.status, 200);
     assert.equal(configListPayload.success, true);
     assert.match(configListPayload.data.output, /Project configuration:/);
-    assert.match(configListPayload.data.output, /project\.LLMPROXY_SHORT_ANSWER=1/);
+    assert.match(configListPayload.data.output, /project\.LLMPROXY_SENDGRID_FROM_EMAIL=1/);
     assert.match(configListPayload.data.output, /project\.LLMPROXY_INFERENCE_INFO_INLINE=1/);
 
-    const configUnsetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SHORT_ANSWER`, {
+    const configUnsetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_FROM_EMAIL`, {
       method: "DELETE",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ projectPath: projectRoot, scope: "project" }),
@@ -3718,7 +3040,35 @@ test("model:set and config endpoints are exposed via REST", async () => {
   const settings = JSON.parse(fs.readFileSync(path.join(projectRoot, ".claude", "settings.json"), "utf8"));
   assert.equal(settings.model, "deepseek:deepseek-v4-flash");
   assert.equal(settings.env.ANTHROPIC_DEFAULT_MODEL, "deepseek:deepseek-v4-flash");
-  assert.equal("LLMPROXY_SHORT_ANSWER" in settings.env, false);
+  assert.equal("LLMPROXY_SENDGRID_FROM_EMAIL" in settings.env, false);
+});
+
+test("REST config validates and hot-reloads automatic provider reordering", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-reordering-config-api-"));
+  const projectRoot = path.join(tempRoot, "project");
+  fs.mkdirSync(projectRoot, { recursive: true });
+  const app = createApp({ dataRoot: tempRoot, env: {} });
+  const configuredEnvironments = [];
+  app.locals.providerReordering = { configure: (env) => configuredEnvironments.push(env) };
+
+  await withServer(app, async (baseUrl) => {
+    const invalidResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_REORDERING`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectPath: projectRoot, scope: "service", value: "price,power" }),
+    });
+    assert.equal(invalidResponse.status, 400);
+    assert.equal(configuredEnvironments.length, 0);
+
+    const response = await fetch(`${baseUrl}/api/config/LLMPROXY_REORDERING`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectPath: projectRoot, scope: "service", value: "price-power" }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(configuredEnvironments.length, 1);
+    assert.equal(configuredEnvironments[0].LLMPROXY_REORDERING, "price-power");
+  });
 });
 
 test("REST config endpoints support the global Claude scope", async () => {
@@ -3743,7 +3093,7 @@ test("REST config endpoints support the global Claude scope", async () => {
     });
 
     await withServer(app, async (baseUrl) => {
-      const configSetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_LLM_STATS_API_KEY`, {
+      const configSetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_API_KEY`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectPath: projectRoot, scope: "global", value: "sk-global-demo" }),
@@ -3751,22 +3101,22 @@ test("REST config endpoints support the global Claude scope", async () => {
       const configSetPayload = await configSetResponse.json();
       assert.equal(configSetResponse.status, 200);
       assert.equal(configSetPayload.success, true);
-      assert.match(configSetPayload.data.output, /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+      assert.match(configSetPayload.data.output, /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 
-      const configGetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_LLM_STATS_API_KEY?scope=global&projectPath=${encodeURIComponent(projectRoot)}`);
+      const configGetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_API_KEY?scope=global&projectPath=${encodeURIComponent(projectRoot)}`);
       const configGetPayload = await configGetResponse.json();
       assert.equal(configGetResponse.status, 200);
       assert.equal(configGetPayload.success, true);
-      assert.match(configGetPayload.data.output, /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+      assert.match(configGetPayload.data.output, /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 
       const configListResponse = await fetch(`${baseUrl}/api/config?scope=global&projectPath=${encodeURIComponent(projectRoot)}`);
       const configListPayload = await configListResponse.json();
       assert.equal(configListResponse.status, 200);
       assert.equal(configListPayload.success, true);
       assert.match(configListPayload.data.output, /Global Claude configuration:/);
-      assert.match(configListPayload.data.output, /global\.LLMPROXY_LLM_STATS_API_KEY=sk-global-demo/);
+      assert.match(configListPayload.data.output, /global\.LLMPROXY_SENDGRID_API_KEY=sk-global-demo/);
 
-      const configUnsetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_LLM_STATS_API_KEY`, {
+      const configUnsetResponse = await fetch(`${baseUrl}/api/config/LLMPROXY_SENDGRID_API_KEY`, {
         method: "DELETE",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectPath: projectRoot, scope: "global" }),
@@ -3866,8 +3216,9 @@ test("GET /v1/models returns OpenAI-compatible model list from provider defaults
     default_model: "deepseek-v4-pro",
   }, { name: "OpenRouter Secondary" });
 
-  // Provider-qualified IDs keep same model names distinct across providers.
-  // The unqualified alias remains covered by the single-model lookup test.
+  // Every account is listed as <model>@<account id>, so same model names on
+  // different accounts stay distinct. The unqualified alias remains covered by
+  // the single-model lookup test.
 
   const app = createApp({
     dataRoot: tempRoot,
@@ -3884,8 +3235,8 @@ test("GET /v1/models returns OpenAI-compatible model list from provider defaults
     assert.ok(payload.data.length >= 2);
     const ids = payload.data.map((m) => m.id);
     assert.ok(ids.includes("llmproxy"));
-    assert.ok(ids.includes("openrouter:deepseek-v4-flash"));
-    assert.ok(ids.includes("qwen:qwen3.7-max"));
+    assert.ok(ids.includes("deepseek-v4-flash@openrouter"));
+    assert.ok(ids.includes("qwen3.7-max@qwen"));
     for (const entry of payload.data) {
       assert.equal(entry.object, "model");
       assert.ok(typeof entry.created === "number");
@@ -3894,7 +3245,7 @@ test("GET /v1/models returns OpenAI-compatible model list from provider defaults
   });
 });
 
-test("GET /v1/models keeps same model names distinct per provider", async () => {
+test("GET /v1/models keeps every account distinct and groups the ones serving the same model", async () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-app-v1-models-dedup-"));
   const tokenStore = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
   tokenStore.saveProvider("a", {
@@ -3913,8 +3264,9 @@ test("GET /v1/models keeps same model names distinct per provider", async () => 
   await withServer(app, async (baseUrl) => {
     const payload = await (await fetch(`${baseUrl}/v1/models`)).json();
     const ids = payload.data.map((m) => m.id);
-    assert.ok(ids.includes("deepseek:deepseek-v4-flash"));
-    assert.ok(ids.includes("openrouter:deepseek-v4-flash"));
+    assert.ok(ids.includes("deepseek-v4-flash@a"));
+    assert.ok(ids.includes("deepseek-v4-flash@b"));
+    assert.ok(ids.includes("group:deepseek-v4-flash"), "two accounts on the same model form a group");
   });
 });
 
@@ -3954,8 +3306,8 @@ test("GET /v1/models exposes Codex-compatible `models` array alongside OpenAI `d
     assert.ok(payload.models.length >= 2);
     const ids = payload.models.map((m) => m.id);
     assert.ok(ids.includes("llmproxy"));
-    assert.ok(ids.includes("openrouter:deepseek-v4-flash"));
-    assert.ok(ids.includes("qwen:qwen3.7-max"));
+    assert.ok(ids.includes("deepseek-v4-flash@openrouter"));
+    assert.ok(ids.includes("qwen3.7-max@qwen"));
     for (const entry of payload.models) {
       assert.equal(entry.object, "model");
       assert.ok(typeof entry.created === "number");
@@ -4023,9 +3375,9 @@ test("GET /v1/models advertises input_modalities including image for vision-capa
     const payload = await (await fetch(`${baseUrl}/v1/models`)).json();
     const byId = Object.fromEntries(payload.data.map((m) => [m.id, m]));
 
-    assert.deepEqual(byId["opencode:deepseek-v4-flash"].input_modalities, ["text"],
+    assert.deepEqual(byId["deepseek-v4-flash@opencode-bacin"].input_modalities, ["text"],
       "non-vision provider must advertise text-only input_modalities");
-    assert.deepEqual(byId["openrouter:gpt-5.6-luna"].input_modalities, ["text", "image"],
+    assert.deepEqual(byId["gpt-5.6-luna@openrouter-openai"].input_modalities, ["text", "image"],
       "vision-capable provider must advertise image input_modalities");
     assert.deepEqual(byId["llmproxy"].input_modalities, ["text", "image"],
       "the auto-routing llmproxy model must advertise image support since it dynamically falls back to a vision-capable provider");

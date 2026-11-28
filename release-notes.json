@@ -1,4 +1,18 @@
 {
+  "0.3.137": {
+    "it": [
+      "Il prefisso `provider#modello` funziona anche con modelli che contengono `:` (per esempio `:free`): prima il nome arrivava al provider con il prefisso, che rispondeva 400 e consumava una richiesta in più.",
+      "Un nome di modello senza prefisso va per primo al provider che lo ha come modello predefinito.",
+      "Il cambio di modello è dichiarato negli header `x-llmproxy-requested-model`, `x-llmproxy-model` e `x-llmproxy-model-substituted`.",
+      "Nuova modalità stretta, chiesta dal client con l'header `x-llmproxy-strict-model: true`: risponde il modello richiesto oppure si riceve un errore, senza ripiego su altri modelli."
+    ],
+    "en": [
+      "The `provider#model` prefix now works with model names containing `:` (such as `:free`): before, the prefixed name reached the provider, which answered 400 and wasted a request.",
+      "A bare model name goes first to the provider that has it as default model.",
+      "Model substitution is declared in the `x-llmproxy-requested-model`, `x-llmproxy-model` and `x-llmproxy-model-substituted` response headers.",
+      "New strict mode, requested with the `x-llmproxy-strict-model: true` header: you get the requested model or an error, with no fallback to other models."
+    ]
+  },
   "0.3.136": {
     "it": [
       "Cache dei prompt: la sessione verso i provider OpenCode non è più `llmproxy-<requestId>` (nuova a ogni richiesta) ma una sessione stabile per conversazione, presa da `x-opencode-session`/`x-session-affinity`/`session_id`/`x-session-id`/`prompt_cache_key` oppure derivata da chiave client, modello, system prompt e primo messaggio utente.",

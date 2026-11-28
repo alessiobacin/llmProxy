@@ -88,12 +88,11 @@ flowchart TD
 
   OUT{"Streaming?"} --> OUTS["SSE: chat.completion.chunk<br>(openai) o response.* (responses) + [DONE]"]
   OUT -- "no" --> OUTJ["JSON: chat.completion / response<br>(conversione Anthropic → formato richiesto)"]
-  OUTS --> EXTRA["Augmentation inline: metering / inference info / provider credit / short answer"]
+  OUTS --> EXTRA["Augmentation inline: inference info / provider credit"]
   OUTJ --> EXTRA
 
   subgraph MET["METERING SINK — metering.js / metering-db / metering-dblayer"]
     MF["LLMPROXY_MODE"]
-    MF -- "stats/api key" --> M0["LLMPROXY_LLM_STATS_API_KEY (statistiche auth)"]
     MF -- "platform" --> M1["db-layer DBLAYER_URL + event-bus EVENTBUS_URL"]
     MF -- "standalone" --> M2["JSONL locale"]
   end

@@ -5887,3 +5887,43 @@ test("test --all-providers lists degraded (429/402) providers after the healthy 
   assert.ok(degradedIndex >= 0, `expected a degraded line in:\n${lines.join("\n")}`);
   assert.equal(degradedIndex, lines.length - 1, "degraded providers must come last");
 });
+
+test("provider:health prints the account situation read from the running service", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-health-"));
+  const stdout = createWritableBuffer();
+  const requested = [];
+  const exitCode = await runCli(["node", "llmproxy", "provider:health"], {
+    dataRoot: runtimeRoot,
+    stdout,
+    fetchFn: async (url) => {
+      requested.push(String(url));
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return { providers: [
+            { id: "groq", exhausted: false, cooling: false, successes: 4, failures: 0, lastStatus: 200 },
+            { id: "deepseek", exhausted: true, cooling: true, successes: 1, failures: 2, lastStatus: 402, lastError: "Insufficient balance" },
+          ] };
+        },
+      };
+    },
+  });
+  assert.equal(exitCode, 0);
+  assert.match(requested[0], /\/v1\/providers\/health$/);
+  const out = stdout.toString();
+  assert.match(out, /groq\s+ok/);
+  assert.match(out, /deepseek\s+ESAURITO/);
+  assert.match(out, /402/);
+});
+
+test("provider:health explains when the service is not reachable", async () => {
+  const stderr = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:health"], {
+    dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-health-down-")),
+    stderr,
+    fetchFn: async () => { throw new Error("connect ECONNREFUSED"); },
+  });
+  assert.equal(exitCode, 1);
+  assert.match(stderr.toString(), /servizio/i);
+});

@@ -380,7 +380,7 @@ A provider enters cooldown after `429` (honouring `Retry-After`, otherwise expon
 
 Both are hot-reloadable (`llmproxy config:set ... --scope service`). Live state: `GET /api/providers/load`.
 
-**Accounts out of quota or credit sink to the bottom.** When an upstream answers that the usage limit is reached or the balance is insufficient (`429`/`402`/`403` with a quota message), the account is recognised as exhausted: it goes to the end of the call order for at least 15 minutes, up to 6 hours (the reset time announced by the provider, e.g. "resets in 13d 19h", is honoured within that range; without a hint it doubles from 15 minutes). Healthy accounts stay on top, so after the first request that discovers the exhausted ones the following requests try a single account. A successful answer brings an account back at once, and the demotion is saved in `provider-health.json` (service data folder) so it survives restarts. `POST /api/providers/load/reset` (body `{"id":"<account>"}`, or empty for all) lifts it manually, e.g. after a top-up.
+**Accounts out of quota or credit sink to the bottom, with no timer.** When an upstream answers `402`, or `429` with a usage-limit/insufficient-balance message (or a `429` without `Retry-After`), the account is marked exhausted: since credits do not come back in a few minutes, it is not retried on a schedule. It stays at the end of the call order until **every** account is exhausted; then they are retried oldest failure first. The only expiry is a reset time announced by the provider itself (e.g. "resets in 2d 8h"). Healthy accounts stay on top, so after the first request that discovers the exhausted ones the following requests try a single account. A successful answer clears the state at once, and it is saved in `provider-health.json` (service data folder) so it survives restarts. A `429` with a short `Retry-After`, and any other failure (`5xx`, network, timeout), remain a brief cooldown (3s growing to 60s). When an account becomes exhausted llmProxy sends a SendGrid email (`provider_credit_exhausted`) that includes a table with the situation of **all** providers. See the live state with `llmp providers:health` (`GET /v1/providers/health`, also available on the Docker service, where `/api/*` is not registered); `POST /api/providers/load/reset` (body `{"id":"<account>"}`, or empty for all) lifts the state manually, e.g. after a top-up.
 
 ### Choosing the LLM: auto, group or single account
 
@@ -1651,10 +1651,6 @@ Example project notification block:
 #### Esempi pratici — project scope
 
 ```bash
-# Abilitare risposte brevi per un progetto
-
-# Abilitare le statistiche metering inline nelle risposte
-
 # Impostare un modello predefinito con catena di fallback
 llmproxy config:set ANTHROPIC_DEFAULT_MODEL "copilot:gpt-5.4,kimi:kimi-k2.5" --scope project
 

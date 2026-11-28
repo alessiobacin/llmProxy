@@ -1,3 +1,5 @@
+> **Nota (0.3.135):** `LLMPROXY_LLM_STATS_API_KEY` è stata RIMOSSA da llmProxy; i riferimenti sotto sono storici e vanno rivalutati prima di implementare questa proposta.
+
 # Auto-Rank Dinamico + CLI `configura`
 
 Documento di riepilogo per implementazione futura. Per i dettagli tecnici completi (algoritmo, schema, edge case) fare riferimento a:

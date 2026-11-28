@@ -10,6 +10,7 @@ const isLinux = process.platform === "linux";
 
 test("launchd service manager renders a plist with expected paths and label", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     label: "com.example.llmproxy",
     packageRoot: "/opt/llmproxy",
     nodeExecutable: "/usr/local/bin/node",
@@ -30,6 +31,7 @@ test("launchd service manager renders a plist with expected paths and label", { 
 
 test("launchd status reports active service when launchctl print succeeds", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     execLaunchctl() {
       return {
         status: 0,
@@ -48,6 +50,7 @@ test("launchd status reports active service when launchctl print succeeds", { sk
 
 test("launchd status treats missing service as inactive without surfacing an error", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     execLaunchctl() {
       return {
         status: 113,
@@ -66,6 +69,7 @@ test("launchd status treats missing service as inactive without surfacing an err
 
 test("launchd treats bootout 'No such process' as a missing service", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     serviceFile: path.join("/tmp", "llmproxy-launchd-missing.plist"),
     stdoutPath: "/tmp/llmproxy-launchd-missing.out.log",
     stderrPath: "/tmp/llmproxy-launchd-missing.err.log",
@@ -88,6 +92,7 @@ test("launchd treats bootout 'No such process' as a missing service", { skip: !i
 
 test("launchd install surfaces bootstrap failures", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     serviceFile: path.join("/tmp", "llmproxy-launchd-bootstrap.plist"),
     stdoutPath: "/tmp/llmproxy-launchd-bootstrap.out.log",
     stderrPath: "/tmp/llmproxy-launchd-bootstrap.err.log",
@@ -111,6 +116,7 @@ test("launchd install surfaces bootstrap failures", { skip: !isMacOS }, () => {
 test("launchd install retries bootstrap after transient input/output errors", { skip: !isMacOS }, () => {
   const calls = [];
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     serviceFile: path.join("/tmp", "llmproxy-launchd-bootstrap-retry.plist"),
     stdoutPath: "/tmp/llmproxy-launchd-bootstrap-retry.out.log",
     stderrPath: "/tmp/llmproxy-launchd-bootstrap-retry.err.log",
@@ -134,6 +140,7 @@ test("launchd install retries bootstrap after transient input/output errors", { 
 
 test("launchd start surfaces kickstart failures", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     execLaunchctl(args) {
       if (args[0] === "bootstrap") {
         return { status: 0, stdout: "", stderr: "" };
@@ -153,6 +160,7 @@ test("launchd start surfaces kickstart failures", { skip: !isMacOS }, () => {
 
 test("launchd stop treats missing service as already stopped", { skip: !isMacOS }, () => {
   const manager = createLaunchdServiceManager({
+    settleTimeoutMs: 0,
     execLaunchctl(args) {
       if (args[0] === "bootout") {
         return { status: 3, stdout: "", stderr: "Boot-out failed: 3: No such process\n" };
@@ -249,4 +257,27 @@ test("systemd install restarts an already active service so updated units take e
   assert.deepEqual(systemctlCalls[1], ["enable", "llmproxy.service"]);
   assert.deepEqual(systemctlCalls[2], ["is-active", "--quiet", "llmproxy.service"]);
   assert.deepEqual(systemctlCalls[3], ["restart", "llmproxy.service"]);
+});
+
+test("launchd install waits for bootout to finish unloading before bootstrap", () => {
+  const calls = [];
+  let printCalls = 0;
+  const manager = createLaunchdServiceManager({
+    serviceFile: path.join("/tmp", "llmproxy-launchd-settle.plist"),
+    stdoutPath: "/tmp/llmproxy-launchd-settle.out.log",
+    stderrPath: "/tmp/llmproxy-launchd-settle.err.log",
+    execLaunchctl(args) {
+      calls.push(args[0]);
+      if (args[0] === "print") {
+        printCalls += 1;
+        return printCalls < 3
+          ? { status: 0, stdout: "state = running", stderr: "" }
+          : { status: 113, stdout: "", stderr: "Could not find service" };
+      }
+      if (args[0] === "bootstrap" && printCalls < 3) return { status: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" };
+      return { status: 0, stdout: "", stderr: "" };
+    },
+  });
+  assert.equal(manager.install().ok, true);
+  assert.ok(calls.indexOf("bootstrap") > calls.lastIndexOf("print"), "bootstrap only after the service is gone");
 });

@@ -316,3 +316,25 @@ test("a client that disconnects while queued does not leak a slot", async () => 
     for (const p of app.locals.providerLoadBalancer.snapshot()) assert.equal(p.inFlight, 0, `${p.id} leaked a slot`);
   });
 });
+
+test("GET /v1/providers/health is served in platform mode too (where /api/* is not registered)", async () => {
+  const upstream = makeUpstream({ script: { deepseek: (n) => (n === 1 ? errorResponse(402) : null) } });
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-lb-"));
+  const app = createApp({
+    dataRoot: tempRoot,
+    mode: "platform",
+    tokenStore: makeStore(tempRoot),
+    fetchFn: upstream.fetchFn,
+    env: { LLMPROXY_RUNTIME_PROFILE: "development" },
+  });
+  await withServer(app, async (baseUrl) => {
+    await post(baseUrl);
+    assert.equal((await fetch(`${baseUrl}/api/providers/load`)).status, 404);
+    const response = await fetch(`${baseUrl}/v1/providers/health`);
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    const deepseek = payload.providers.find((p) => p.id === "deepseek");
+    assert.equal(deepseek.exhausted, true);
+    assert.equal(payload.providers[payload.providers.length - 1].id, "deepseek");
+  });
+});

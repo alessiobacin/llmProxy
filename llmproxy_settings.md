@@ -138,7 +138,7 @@ Example: `LLMPROXY_PROVIDER_MAX_CONCURRENT=6`
 
 ## `LLMPROXY_PROVIDER_QUEUE_MS`
 
-This is how long (in milliseconds) a request waits when every provider is busy or about to recover from a cooldown, instead of failing or overloading a provider. After the budget expires the request proceeds on the best-ordered provider. **Service-scoped, hot-reloadable.**
+This is how long (in milliseconds) a request waits when every provider is busy or about to recover from a cooldown, instead of failing or overloading a provider (exhausted accounts — no credit or quota — are never waited on). After the budget expires the request proceeds on the best-ordered provider. **Service-scoped, hot-reloadable.**
 
 May be omitted: yes.  
 Value when omitted: `5000`. `0` means never wait.  

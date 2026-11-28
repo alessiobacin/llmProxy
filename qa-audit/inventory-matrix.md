@@ -137,7 +137,7 @@
 |---|---|---|---|---|---|
 | F-01 | Fallback multi-provider + ordine | README §Configure/fallback; HANDOFF | ordine persistito = fonte di verità per `/v1/messages`; priorità: project override > provider.default_model | no (lettura/transitorio) | — |
 | F-02 | `ANTHROPIC_DEFAULT_MODEL` chain (`provider:model` comma / `provider#model` hash) | README §fallback | `#` forza provider in testa alla chain effettiva; `provider:list` mostra `(override: provider#model)` | no | — |
-| F-03 | `shortAnswer` / `LLMPROXY_SHORT_ANSWER` | README; openapi AnthropicMessagesRequest | istruzione risposta breve; default off; `true` per-request; `false` disabilita; sempre status execution | no (per-request) | — |
+| F-03 | `shortAnswer` / `LLMPROXY_SHORT_ANSWER` | README; openapi AnthropicMessagesRequest | istruzione risposta breve; default off; `true` per-request; `false` disabilita; sempre status execution | no (per-request) | — | **[RIMOSSO in 0.3.134]**
 | F-04 | `LLMPROXY_METERING_INLINE` / `LLMPROXY_INFERENCE_INFO_INLINE` | README; llmproxy_settings.md | footer/prefisso inline su inferenze; default 0 se assenti nei settings progetto | no | — |
 | F-05 | `LLMPROXY_REORDERING` / `_MINUTES` | README §LLMPROXY_REORDERING; llmproxy_settings.md; HANDOFF | riordino periodico price/power/speed; formato `-`, subset di price/power/speed; default minutes 5; hot-reload per REORDERING, restart per MINUTES; if unset → niente | no (effetto runtime) | — |
 | F-06 | Price/Performance Routing (`LLMPROXY_PRICE_PERFORMANCE_ROUTING` / `_TIEBREAKER`) | README (sezione dedicata); .env.example | free-first / lowest-cost reorder + tiebreaker power/speed | no | **rimosse dal codice** (LEGACY_PROJECT_ENV_KEYS_TO_REMOVE, non in CONFIG_SPECS) → A-01 |
@@ -150,7 +150,7 @@
 | F-13 | `LLMPROXY_HOME` + Runtime Paths (copilot-token.json, copilot-models.json, provider-registry.json, logs/metering.jsonl) | README §Runtime Paths | data root sovrascrivibile; file di stato elencati | no | sandbox LLMPROXY_HOME |
 | F-14 | Port mapping 5/6/7 (5045/6045/7045) | README §Port Mapping; llmproxy_settings | dev/staging/prod | no | — |
 | F-15 | SendGrid notifiche (`LLMPROXY_SENDGRID_*`, `TO_MESSAGE_TYPE`) | README; .env.example | notifiche project-scope per categorie | no | richiede credenziali esterne (A-06) |
-| F-16 | `LLMPROXY_LLM_STATS_API_KEY` | README; cli.js | stats key per inferenza request `/v1/messages` | no | richiede chiave esterna (A-06) |
+| F-16 | `LLMPROXY_LLM_STATS_API_KEY` | README; cli.js | stats key per inferenza request `/v1/messages` | no | richiede chiave esterna (A-06) | **[RIMOSSO in 0.3.134]**
 | F-17 | Docker runtime (`LLMPROXY_SERVICE_RUNTIME=docker`, compose) | README §service; Dockerfile; docker-compose.production.yml | servizio gestito via docker compose | no | mai in sandbox (produzione/staging off-limits) |
 | F-18 | SSE `/api/logs/stream` | README §Runtime API | streaming event `ready`/`log` | no | — |
 | F-19 | OpenAPI spec `api/v1.openapi.yaml` | spec openapi | doc API (parziale vs rotte reali) | no | A-07 |

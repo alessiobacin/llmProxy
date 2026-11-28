@@ -112,20 +112,14 @@ flowchart TD
   RPE --> RESP
 
   RESP --> AUG{"Augmentazione inline per projectSettings"}
-  AUG --> AUG1["LLMPROXY_METERING_INLINE: metering/token"]
   AUG --> AUG2["LLMPROXY_INFERENCE_INFO_INLINE: provider+modello (default 1)"]
-  AUG --> AUG4["LLMPROXY_SHORT_ANSWER: risposta breve + istruzione di sistema"]
 
-  AUG1 --> METER{"LLMPROXY_MODE"}
   AUG2 --> METER{"LLMPROXY_MODE"}
-  AUG4 --> METER{"LLMPROXY_MODE"}
 
   subgraph METSINK["SINK METERING"]
-    M0["Auth stats: LLMPROXY_LLM_STATS_API_KEY (mandatoria per inference Claude Code)"]
     M1["platform: db-layer DBLAYER_URL + event-bus EVENTBUS_URL — Warning header se irraggiungibile"]
     M2["standalone: JSONL locale"]
   end
-  METER -- "stats/api key" --> M0
 
   METER -- "platform" --> M1
   METER -- "standalone" --> M2
@@ -152,11 +146,11 @@ flowchart TD
     direction TB
     R1["1️⃣ RISOLUZIONE MODELLO\nprojectSettings.configuredModel → body.model → provider.default_model\n→ resolveSupportedModel fallback → claude-sonnet-4.5"]
     R2["2️⃣ INTENT ESCALATION\nLLMPROXY_INTENT_ESCALATION>0 → modelCodingScore + gap vs LLMPROXY_INTENT_ESCALATION_GAP\n→ eventuale override a escalationModel"]
-    R3["3️⃣ SELEZIONE PROVIDER\nprovider esplicito (local) → registry cache (scope) → tokenStore ordinato → default copilot"]
+    R3["3️⃣ SELEZIONE PROVIDER\nprovider esplicito (local) → registry cache (scope) → tokenStore ordinato → default copilot\nprovider esauriti (402/429 quota) in fondo senza timer finché non lo sono tutti"]
     R4["4️⃣ SCOPE MATCH\nproject→project_id · client→client_id · agency→tenant · user→user_id · master:*\nrank SCOPE_PRIORITY 4/3/2/1/0"]
     R5["5️⃣ REORDERING\nLLMPROXY_REORDERING={price,power,speed} ogni N minuti → setProviderOrder\n(price: cloudprice, power: coding_index, speed: probe latenza)\nelse ordine manuale llmproxy provider:order"]
     R6["6️⃣ PROTOCOLLO UPSTREAM\nopenai-chat Bearer · anthropic-messages x-api-key \n· copilot device-flow OAuth · endpoint_variant/proxy/rotation"]
-    R7["7️⃣ AUGMENTAZIONE INLINE\nmetering · inference_info · provider_credit · short_answer"]
+    R7["7️⃣ AUGMENTAZIONE INLINE\ninference_info · provider_credit"]
     R8["8️⃣ SINK+FORMATO\nMODE platform db-layer/event-bus | standalone JSONL\noutput OpenAI↔Anthropic conversion"]
   end
 

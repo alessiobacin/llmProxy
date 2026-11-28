@@ -617,6 +617,38 @@ paths:
                         label: { type: string, description: "Id to use as `model`, i.e. group:<name>" }
                         models: { type: array, items: { type: string } }
                         members: { type: array, items: { type: string } }
+  /v1/providers/health:
+    get:
+      tags: [runtime]
+      summary: Provider account situation (ok / short cooldown / exhausted). Served in every mode, including platform, where /api/* is not registered.
+      description: Exhausted accounts (402, or 429 for quota/credit) have no timer and are listed last, in retry order. Same payload as GET /api/providers/load, sorted healthy first.
+      responses:
+        "200":
+          description: Load-balancer snapshot.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config:
+                    type: object
+                    properties:
+                      maxConcurrent: { type: integer, minimum: 0 }
+                      queueMs: { type: integer, minimum: 0 }
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        exhausted: { type: boolean }
+                        cooling: { type: boolean }
+                        cooldownRemainingMs: { type: integer, nullable: true }
+                        lastStatus: { type: integer, nullable: true }
+                        lastKind: { type: string, nullable: true }
+                        lastError: { type: string, nullable: true }
+                        successes: { type: integer }
+                        failures: { type: integer }
   /api/providers/load:
     get:
       tags: [control-plane]

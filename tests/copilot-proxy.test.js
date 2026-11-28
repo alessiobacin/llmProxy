@@ -983,3 +983,10 @@ test("meta-responses requests lower the reasoning effort when the token budget i
   // Not applied outside the meta-responses path (e.g. Copilot).
   assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...base, max_tokens: 256 }).reasoning, undefined);
 });
+
+test("translateOpenAiChatBodyToResponsesRequest gives reasoning upstreams headroom when max_tokens is tiny", () => {
+  const body = { model: "muse-spark", max_tokens: 60, messages: [{ role: "user", content: "hi" }] };
+  assert.equal(translateOpenAiChatBodyToResponsesRequest(body, { autoToolChoiceOnly: true }).max_output_tokens, 1024);
+  assert.equal(translateOpenAiChatBodyToResponsesRequest(body).max_output_tokens, 60, "other upstreams keep the client's limit");
+  assert.equal(translateOpenAiChatBodyToResponsesRequest({ ...body, max_tokens: 3000 }, { autoToolChoiceOnly: true }).max_output_tokens, 3000);
+});

@@ -1,4 +1,22 @@
 {
+  "0.3.135": {
+    "it": [
+      "Gli account esauriti (402, oppure 429 per quota/crediti) vanno in fondo all'ordine senza timer e ci restano finché non sono esauriti tutti; poi si riprova dal fallimento più vecchio. Lo stato è persistito e non si aspetta mai su un account esaurito.",
+      "La mail SendGrid `provider_credit_exhausted` (e `provider_error`) include la tabella con la situazione di tutti i provider.",
+      "Nuovo `llmp provider:health` (`p:h`) e `GET /v1/providers/health`, disponibile anche sul servizio Docker in modalità platform dove `/api/*` non è registrato.",
+      "Risolte le risposte vuote di muse-spark con `max_tokens` piccolo: budget minimo di 1024 token per il ragionamento sulle richieste Responses.",
+      "`llmp service:restart` su macOS attende che launchd scarichi davvero il vecchio servizio prima del bootstrap (niente più `Bootstrap failed: 5: Input/output error` al primo riavvio).",
+      "I test non dipendono più da `NODE_ENV`/`LLMPROXY_ENV` della shell. Documentazione, diagrammi e `.env.example` allineati."
+    ],
+    "en": [
+      "Exhausted accounts (402, or 429 for quota/credit) now sit at the bottom of the call order with no timer, until every account is exhausted; then the oldest failure is retried first. The state is persisted and exhausted accounts are never waited on.",
+      "The SendGrid `provider_credit_exhausted` (and `provider_error`) email now includes a table with the situation of all providers.",
+      "New `llmp provider:health` (`p:h`) and `GET /v1/providers/health`, also served by the Docker service in platform mode where `/api/*` is not registered.",
+      "Fixed empty muse-spark replies with a small `max_tokens`: Responses requests get a 1024-token floor for reasoning.",
+      "On macOS `llmp service:restart` waits for launchd to really unload the old service before bootstrap (no more `Bootstrap failed: 5: Input/output error` on the first restart).",
+      "Tests no longer depend on the shell's `NODE_ENV`/`LLMPROXY_ENV`. Docs, diagrams and `.env.example` aligned."
+    ]
+  },
   "0.3.134": {
     "it": [
       "Bilancia le richieste parallele su più provider: limite di concorrenza per provider, cooldown dopo 429/402/401/403/5xx (con `Retry-After`), coda breve quando tutti sono occupati e fallback che rispetta la capacità. Nuove variabili hot-reloadable `LLMPROXY_PROVIDER_MAX_CONCURRENT` e `LLMPROXY_PROVIDER_QUEUE_MS`, stato live su `GET /api/providers/load`.",

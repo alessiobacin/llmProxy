@@ -28,8 +28,7 @@
 # client parla il protocollo Responses API). Non usare wire_api = "chat"
 # con queste versioni di Codex.
 #
-# Variabili LLMPROXY_* client-side (short answer, metering, inference info,
-# sendgrid): esportale nella shell prima di lanciare codex, oppure impostale
+# Variabili LLMPROXY_* client-side (inference info, sendgrid): esportale nella shell prima di lanciare codex, oppure impostale
 # con `llmproxy config:set <key> <value> --scope project` (il proxy le legge
 # dal .claude/settings.json del progetto a runtime).
 #

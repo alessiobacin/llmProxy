@@ -97,7 +97,7 @@ test("release frees the slot and is idempotent", () => {
 test("a 429 puts the provider in cooldown; it sorts last and recovers after the delay", () => {
   const clock = makeClock();
   const lb = createProviderLoadBalancer({ now: clock.now });
-  const info = lb.reportFailure("a", { status: 429 });
+  const info = lb.reportFailure("a", { status: 429, retryAfterMs: 5000 });
   assert.equal(info.kind, "rate_limit");
   assert.ok(info.cooldownMs > 0);
   assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")])), ["b", "a"]);
@@ -125,13 +125,13 @@ test("Retry-After is capped so a hostile header cannot park a provider for hours
 test("consecutive failures back off exponentially and a success resets them", () => {
   const clock = makeClock();
   const lb = createProviderLoadBalancer({ now: clock.now });
-  const first = lb.reportFailure("a", { status: 429 }).cooldownMs;
+  const first = lb.reportFailure("a", { status: 503 }).cooldownMs;
   clock.advance(first + 1);
-  const second = lb.reportFailure("a", { status: 429 }).cooldownMs;
+  const second = lb.reportFailure("a", { status: 503 }).cooldownMs;
   assert.ok(second > first);
   clock.advance(second + 1);
   lb.reportSuccess("a");
-  const afterSuccess = lb.reportFailure("a", { status: 429 }).cooldownMs;
+  const afterSuccess = lb.reportFailure("a", { status: 503 }).cooldownMs;
   assert.equal(afterSuccess, first);
 });
 
@@ -142,13 +142,13 @@ test("a success clears an active cooldown", () => {
   assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")])), ["a", "b"]);
 });
 
-test("billing and auth failures use long cooldowns, other errors a short one that still demotes", () => {
+test("auth failures use a long cooldown, other errors a short one that still demotes; 402 means exhausted", () => {
   const lb = createProviderLoadBalancer({ now: makeClock().now });
-  assert.equal(lb.reportFailure("a", { status: 402 }).cooldownMs, 300_000);
+  assert.equal(lb.reportFailure("a", { status: 402 }).exhausted, true);
   assert.equal(lb.reportFailure("b", { status: 401 }).cooldownMs, 60_000);
   assert.equal(lb.reportFailure("c", { status: 400 }).cooldownMs, 3000);
   assert.equal(lb.reportFailure("d", { status: 0, error: "weird failure" }).kind, "error");
-  assert.deepEqual(ids(lb.orderProviders([P("c"), P("e"), P("d")])), ["e", "c", "d"]);
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("c"), P("e"), P("d")])), ["e", "c", "d", "a"]);
 });
 
 test("network errors cool down the provider briefly", () => {
@@ -352,30 +352,6 @@ test("classifyUpstreamFailure tells quota exhaustion from a transient 429", () =
   assert.equal(classifyUpstreamFailure(402).kind, "billing");
 });
 
-test("a quota-exhausted account is sidelined for at least 15 minutes, capped at 6 hours", () => {
-  const clock = makeClock();
-  const lb = createProviderLoadBalancer({ now: clock.now });
-  const hinted = lb.reportFailure("a", { status: 429, error: QUOTA_MSG("13d 19h") });
-  assert.equal(hinted.kind, "quota");
-  assert.equal(hinted.cooldownMs, 6 * HOUR, "a 13-day reset is capped at 6h");
-  const short = lb.reportFailure("b", { status: 429, error: QUOTA_MSG("5m") });
-  assert.equal(short.cooldownMs, 15 * MIN, "a short hint is floored at 15 min");
-  const noHint = lb.reportFailure("c", { status: 402, error: "Insufficient balance" });
-  assert.equal(noHint.kind, "quota");
-  assert.equal(noHint.cooldownMs, 15 * MIN, "no hint -> 15 min, then doubles");
-  assert.equal(lb.reportFailure("c", { status: 402, error: "Insufficient balance" }).cooldownMs, 30 * MIN);
-});
-
-test("quota-exhausted accounts sink below healthy ones and keep their relative order among themselves", () => {
-  const clock = makeClock();
-  const lb = createProviderLoadBalancer({ now: clock.now });
-  lb.reportFailure("a", { status: 402, error: "Insufficient balance" });
-  lb.reportFailure("b", { status: 429, error: QUOTA_MSG("2d 8h") });
-  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c"), P("d")])), ["c", "d", "a", "b"]);
-  clock.advance(7 * HOUR);
-  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c"), P("d")])), ["a", "b", "c", "d"], "cooldown expired: configured order is back");
-});
-
 test("a success brings a demoted account back immediately", () => {
   const clock = makeClock();
   const lb = createProviderLoadBalancer({ now: clock.now });
@@ -395,25 +371,6 @@ test("clearCooldown re-enables one account or all of them", () => {
   assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c")])), ["a", "b", "c"]);
 });
 
-test("long cooldowns survive a restart through the health store; short ones are not persisted", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-health-"));
-  const file = path.join(dir, "provider-health.json");
-  const clock = makeClock();
-  const first = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
-  first.reportFailure("a", { status: 402, error: "Insufficient balance" });
-  first.reportFailure("b", { status: 503, error: "boom" });
-  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(saved), ["a"], "only the long cooldown is stored");
-
-  const second = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
-  assert.deepEqual(ids(second.orderProviders([P("a"), P("b")])), ["b", "a"], "restored after restart");
-  second.reportSuccess("a");
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), {}, "success removes it from the store");
-  clock.advance(HOUR);
-  const third = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
-  assert.deepEqual(ids(third.orderProviders([P("a"), P("b")])), ["a", "b"]);
-});
-
 test("a corrupt or missing health file never breaks the balancer", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-health-"));
   const file = path.join(dir, "provider-health.json");
@@ -424,12 +381,107 @@ test("a corrupt or missing health file never breaks the balancer", () => {
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), ["a"]);
 });
 
-test("reportFailure calls onProviderExhausted once when an account is demoted for quota", () => {
+
+const DAY = 24 * HOUR;
+
+test("402 and quota 429 put an account at the bottom with no timer: it stays there for days", () => {
+  const clock = makeClock();
+  const lb = createProviderLoadBalancer({ now: clock.now });
+  const a = lb.reportFailure("a", { status: 402, error: "Insufficient balance" });
+  assert.equal(a.exhausted, true);
+  assert.equal(a.cooldownMs, null);
+  assert.equal(lb.reportFailure("b", { status: 429, error: QUOTA_MSG("") }).exhausted, true);
+  clock.advance(30 * DAY);
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c"), P("d")])), ["c", "d", "a", "b"]);
+  assert.equal(lb.snapshot().find((x) => x.id === "a").exhausted, true);
+});
+
+test("a plain 429 without Retry-After counts as exhausted; with Retry-After it is a short cooldown", () => {
+  const clock = makeClock();
+  const lb = createProviderLoadBalancer({ now: clock.now });
+  assert.equal(lb.reportFailure("a", { status: 429 }).exhausted, true);
+  const b = lb.reportFailure("b", { status: 429, retryAfterMs: 4000 });
+  assert.equal(b.exhausted, undefined);
+  clock.advance(4001);
+  assert.deepEqual(ids(lb.orderProviders([P("b"), P("c")])), ["b", "c"]);
+});
+
+test("a reset hint in the message re-admits the account when the hint expires, not before", () => {
+  const clock = makeClock();
+  const lb = createProviderLoadBalancer({ now: clock.now });
+  lb.reportFailure("a", { status: 429, error: QUOTA_MSG("2d 8h") });
+  clock.advance(2 * DAY);
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")])), ["b", "a"]);
+  clock.advance(9 * HOUR);
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")])), ["a", "b"]);
+});
+
+test("when every account is exhausted they are retried oldest failure first; a success restores one", () => {
+  const clock = makeClock();
+  const lb = createProviderLoadBalancer({ now: clock.now });
+  lb.reportFailure("b", { status: 402 });
+  clock.advance(1000);
+  lb.reportFailure("a", { status: 402 });
+  clock.advance(1000);
+  lb.reportFailure("c", { status: 402 });
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c")])), ["b", "a", "c"]);
+  clock.advance(1000);
+  lb.reportFailure("b", { status: 402 });
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c")])), ["a", "c", "b"], "a failure again sends it to the back of the queue");
+  lb.reportSuccess("c");
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b"), P("c")])), ["c", "a", "b"]);
+});
+
+test("exhausted accounts are never waited on", async () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now, queueMs: 5000 });
+  lb.reportFailure("a", { status: 402 });
+  lb.reportFailure("b", { status: 402 });
+  const started = Date.now();
+  const r = await lb.reserve([P("a"), P("b")]);
+  assert.ok(Date.now() - started < 500);
+  assert.equal(r.providers[0].id, "a");
+  r.lease.release();
+});
+
+test("exhaustion survives a restart with no expiry and the failure order is kept", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-health-"));
+  const file = path.join(dir, "provider-health.json");
+  const clock = makeClock();
+  const first = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
+  first.reportFailure("b", { status: 402 });
+  clock.advance(1000);
+  first.reportFailure("a", { status: 402 });
+  first.reportFailure("t", { status: 503, error: "boom" });
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(Object.keys(saved).sort(), ["a", "b"], "only exhausted accounts are stored");
+
+  clock.advance(10 * DAY);
+  const second = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
+  assert.deepEqual(ids(second.orderProviders([P("a"), P("b"), P("c"), P("t")])), ["c", "t", "b", "a"]);
+  second.reportSuccess("a");
+  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), ["b"]);
+});
+
+test("old health files (quota cooldown with an expiry) are loaded as exhausted", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lb-health-"));
+  const file = path.join(dir, "provider-health.json");
+  const clock = makeClock();
+  fs.writeFileSync(file, JSON.stringify({ a: { cooldownUntil: clock.now() + HOUR, kind: "quota", consecutiveFailures: 2, lastStatus: 429 } }));
+  const lb = createProviderLoadBalancer({ now: clock.now, persistence: createFileHealthStore(file) });
+  clock.advance(5 * HOUR);
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")])), ["b", "a"]);
+});
+
+test("onProviderExhausted fires only when an account becomes exhausted, not on repeated failures", () => {
   const events = [];
-  const lb = createProviderLoadBalancer({ onProviderExhausted: (e) => events.push(e) });
+  const lb = createProviderLoadBalancer({ now: makeClock().now, onProviderExhausted: (e) => events.push(e) });
+  lb.reportFailure("opencode-go:acc1", { status: 429, error: "Go usage limit reached" });
   lb.reportFailure("opencode-go:acc1", { status: 429, error: "Go usage limit reached" });
   lb.reportFailure("opencode-go:acc2", { status: 500, error: "boom" });
   assert.equal(events.length, 1);
   assert.equal(events[0].providerId, "opencode-go:acc1");
   assert.equal(events[0].kind, "quota");
+  lb.reportSuccess("opencode-go:acc1");
+  lb.reportFailure("opencode-go:acc1", { status: 402 });
+  assert.equal(events.length, 2);
 });

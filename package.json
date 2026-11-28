@@ -1,6 +1,6 @@
 {
   "name": "llmproxy",
-  "version": "0.3.134",
+  "version": "0.3.135",
   "description": "Standalone GitHub Copilot proxy CLI with native service management",
   "main": "server.js",
   "bin": {
@@ -27,7 +27,7 @@
     "install:persistent-it": "node bin/llmproxy.js install:persistent-it",
     "install:persistent-en": "node bin/llmproxy.js install:persistent-en",
     "build:ts": "tsc -p tsconfig.json",
-    "test": "npm run build:ts && node --test tests/*.test.js",
+    "test": "npm run build:ts && node --require ./tests/setup-env.js --test tests/*.test.js",
     "update:service": "./scripts/update-service.sh"
   },
   "dependencies": {

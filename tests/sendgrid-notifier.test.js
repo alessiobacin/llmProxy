@@ -247,3 +247,21 @@ test("notifyProviderCreditExhausted is skipped when the message type is disabled
   await n.notifyProviderCreditExhausted({ provider: "p", reason: "quota exceeded" });
   assert.equal(sgMailMock.sentEmails.length, 0);
 });
+
+test("the exhaustion email lists the account situation of every provider", async () => {
+  const n = createSendGridNotifier({ apiKey: "SG.test", fromEmail: "from@example.com", toEmail: "to@example.com", messageTypes: "provider_credit_exhausted" });
+  await n.notifyProviderCreditExhausted({
+    provider: "deepseek",
+    reason: "Insufficient balance",
+    providers: [
+      { id: "deepseek", exhausted: true, cooling: true, lastStatus: 402, successes: 3, failures: 1, lastError: "Insufficient <balance>" },
+      { id: "groq", exhausted: false, cooling: false, lastStatus: 200, successes: 9, failures: 0 },
+    ],
+  });
+  const html = sgMailMock.sentEmails[0].html;
+  assert.match(html, /Situazione di tutti i provider/);
+  assert.match(html, /deepseek/);
+  assert.match(html, /groq/);
+  assert.match(html, /ESAURITO/);
+  assert.match(html, /&lt;balance&gt;/);
+});

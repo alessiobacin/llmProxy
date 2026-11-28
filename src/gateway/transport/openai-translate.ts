@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { translateAssistant } from "./message-translate";
+import { extractUsage, toAnthropicUsage } from "./cache-usage";
 
 const MODEL_MAP: Record<string, string> = {
   "claude-opus-4-6-20250820": "claude-opus-4-6",
@@ -188,6 +189,8 @@ interface AnthropicResponse {
   usage: {
     input_tokens: number;
     output_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
   };
   reasoning_content?: string;
 }
@@ -218,6 +221,9 @@ interface OpenAIResponse {
     completion_tokens?: number;
     input_tokens?: number;
     output_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+    input_tokens_details?: { cached_tokens?: number };
+    prompt_cache_hit_tokens?: number;
   };
 }
 
@@ -725,8 +731,8 @@ function translateResponse(openai: OpenAIResponse | null | undefined, responseMo
 
   if (content.length === 0) content.push({ type: "text", text: "" });
 
-  const promptTokens = openai?.usage?.prompt_tokens ?? openai?.usage?.input_tokens ?? 0;
-  const completionTokens = openai?.usage?.completion_tokens ?? openai?.usage?.output_tokens ?? 0;
+  // L'usage Anthropic e' diviso: input_tokens = totale meno cache (prompt cache, 0.3.136).
+  const usage = toAnthropicUsage(extractUsage(openai?.usage));
 
   // Preserva reasoning_content come campo separato (per modelli come Kimi, DeepSeek R1, ecc.)
   const reasoningContent = choice.message?.reasoning_content;
@@ -741,10 +747,7 @@ function translateResponse(openai: OpenAIResponse | null | undefined, responseMo
       ? "tool_use"
       : translateStopReason(choice.finish_reason),
     stop_sequence: null,
-    usage: {
-      input_tokens: promptTokens,
-      output_tokens: completionTokens,
-    },
+    usage,
     ...(reasoningContent ? { reasoning_content: reasoningContent } : {}),
   };
 }

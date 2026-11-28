@@ -152,11 +152,14 @@ type AnthropicResponse = {
   usage?: {
     input_tokens?: number;
     output_tokens?: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
   };
   reasoning_content?: string;
 };
 
 import crypto from "node:crypto";
+import { extractUsage, toOpenAiUsage } from "./cache-usage";
 
 type OpenAIChatResponse = {
   id: string;
@@ -184,6 +187,7 @@ type OpenAIChatResponse = {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens: number;
+    prompt_tokens_details?: { cached_tokens: number };
   };
 };
 
@@ -366,8 +370,8 @@ function anthropicResponseToOpenAI(anthropic: AnthropicResponse): OpenAIChatResp
       ? "length"
       : "stop";
 
-  const promptTokens = anthropic.usage?.input_tokens ?? 0;
-  const completionTokens = anthropic.usage?.output_tokens ?? 0;
+  // prompt_tokens e' il totale: input_tokens + cache_read + cache_creation (prompt cache, 0.3.136).
+  const usage = toOpenAiUsage(extractUsage(anthropic.usage));
 
   // Estrai reasoning_content se presente (per modelli come Kimi, DeepSeek R1, ecc.)
   const reasoningContent = anthropic.reasoning_content;
@@ -388,9 +392,10 @@ function anthropicResponseToOpenAI(anthropic: AnthropicResponse): OpenAIChatResp
       finish_reason: finishReason,
     }],
     usage: {
-      prompt_tokens: promptTokens,
-      completion_tokens: completionTokens,
-      total_tokens: promptTokens + completionTokens,
+      prompt_tokens: usage.prompt_tokens,
+      completion_tokens: usage.completion_tokens,
+      total_tokens: usage.prompt_tokens + usage.completion_tokens,
+      ...(usage.prompt_tokens_details ? { prompt_tokens_details: usage.prompt_tokens_details } : {}),
     },
   };
 }
@@ -557,12 +562,10 @@ function handleAnthropicSseEvent(state: OpenAiChunkState, event: Record<string, 
 
   if (type === "message_delta") {
     const delta = event.delta as { stop_reason?: string } | undefined;
-    const usage = event.usage as { input_tokens?: number; output_tokens?: number } | undefined;
+    const usage = toOpenAiUsage(extractUsage(event.usage));
     const finishReason = mapStopReasonToFinishReason(delta?.stop_reason);
     const out = [buildOpenAiChunk(state, {}, finishReason)];
-    if (state.includeUsage && usage) {
-      const promptTokens = typeof usage.input_tokens === "number" ? usage.input_tokens : 0;
-      const completionTokens = typeof usage.output_tokens === "number" ? usage.output_tokens : 0;
+    if (state.includeUsage) {
       out.push(serializeChunk({
         id: state.id,
         object: "chat.completion.chunk",
@@ -570,9 +573,10 @@ function handleAnthropicSseEvent(state: OpenAiChunkState, event: Record<string, 
         model: state.model,
         choices: [],
         usage: {
-          prompt_tokens: promptTokens,
-          completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
+          prompt_tokens: usage.prompt_tokens,
+          completion_tokens: usage.completion_tokens,
+          total_tokens: usage.prompt_tokens + usage.completion_tokens,
+          ...(usage.prompt_tokens_details ? { prompt_tokens_details: usage.prompt_tokens_details } : {}),
         },
       }));
     }

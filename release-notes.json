@@ -1,4 +1,20 @@
 {
+  "0.3.136": {
+    "it": [
+      "Cache dei prompt: la sessione verso i provider OpenCode non è più `llmproxy-<requestId>` (nuova a ogni richiesta) ma una sessione stabile per conversazione, presa da `x-opencode-session`/`x-session-affinity`/`session_id`/`x-session-id`/`prompt_cache_key` oppure derivata da chiave client, modello, system prompt e primo messaggio utente.",
+      "Con il bilanciatore attivo la stessa sessione torna sullo stesso account finché è utilizzabile: cooldown, quota esaurita, errori e limiti di concorrenza restano prioritari, quindi il failover non peggiora.",
+      "I contatori di cache del provider (`prompt_tokens_details.cached_tokens`, `input_tokens_details.cached_tokens`, `prompt_cache_hit_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) sono ri-espressi in ogni traduzione, streaming e non, per Messages, Chat Completions e Responses: `input_tokens` Anthropic = totale meno cache, `prompt_tokens`/`input_tokens` OpenAI = totale con i dettagli di cache.",
+      "Metering, quota, statistiche e soglie continuano a contare i token di input totali (cache inclusa).",
+      "Per i modelli Responses la sessione viaggia come `prompt_cache_key`; se il provider risponde 400 la richiesta viene ritentata una volta senza il campo. System prompt, messaggi e strumenti non vengono mai modificati."
+    ],
+    "en": [
+      "Prompt cache: the OpenCode session is no longer `llmproxy-<requestId>` (new on every request) but a session that is stable per conversation, taken from `x-opencode-session`/`x-session-affinity`/`session_id`/`x-session-id`/`prompt_cache_key` or derived from the client key, model, system prompt and first user message.",
+      "With the load balancer enabled the same session keeps hitting the same account while that account is usable: cooldown, exhausted quota, errors and concurrency limits still win, so failover never gets worse.",
+      "Provider cache counters (`prompt_tokens_details.cached_tokens`, `input_tokens_details.cached_tokens`, `prompt_cache_hit_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) are re-expressed in every translation, streaming and not, for Messages, Chat Completions and Responses: Anthropic `input_tokens` = total minus cache, OpenAI `prompt_tokens`/`input_tokens` = total with cache details.",
+      "Metering, quota, stats and thresholds keep counting the total input tokens (cache included).",
+      "For Responses models the session travels as `prompt_cache_key`; if the provider answers 400 the request is retried once without the field. System prompt, messages and tools are never modified."
+    ]
+  },
   "0.3.135": {
     "it": [
       "Gli account esauriti (402, oppure 429 per quota/crediti) vanno in fondo all'ordine senza timer e ci restano finché non sono esauriti tutti; poi si riprova dal fallimento più vecchio. Lo stato è persistito e non si aspetta mai su un account esaurito.",

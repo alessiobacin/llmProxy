@@ -485,3 +485,60 @@ test("onProviderExhausted fires only when an account becomes exhausted, not on r
   lb.reportFailure("opencode-go:acc1", { status: 402 });
   assert.equal(events.length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// Prompt cache (0.3.136): affinita' di sessione sull'account
+// ---------------------------------------------------------------------------
+
+test("session affinity: la stessa sessione torna sull'account che l'ha servita", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  const accounts = [P("a", { provider: "opencode-go" }), P("b", { provider: "opencode-go" }), P("c", { provider: "opencode-go" })];
+  lb.rememberSession("sessione-1", "b");
+  assert.deepEqual(ids(lb.orderProviders(accounts, "sessione-1")), ["b", "a", "c"]);
+  assert.deepEqual(ids(lb.orderProviders(accounts, "altra-sessione")), ["a", "b", "c"]);
+  assert.deepEqual(ids(lb.orderProviders(accounts)), ["a", "b", "c"]);
+  lb.rememberSession("sessione-1", "c");
+  assert.deepEqual(ids(lb.orderProviders(accounts, "sessione-1")), ["c", "a", "b"]);
+});
+
+test("session affinity: non cambia l'ordine tra fornitori diversi (un provider che si riprende torna davanti)", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  lb.rememberSession("sessione-6", "groq");
+  assert.deepEqual(ids(lb.orderProviders([P("deepseek"), P("groq")], "sessione-6")), ["deepseek", "groq"]);
+});
+
+test("session affinity: cooldown, esaurimento e saturazione restano prioritari (failover invariato)", () => {
+  const clock = makeClock();
+  const lb = createProviderLoadBalancer({ now: clock.now, maxConcurrent: 1 });
+  lb.rememberSession("sessione-2", "a");
+  lb.reportFailure("a", { status: 429, error: "rate limited" });
+  assert.deepEqual(ids(lb.orderProviders([P("a"), P("b")], "sessione-2")), ["b", "a"], "cooling account goes last");
+
+  const lb2 = createProviderLoadBalancer({ now: clock.now, maxConcurrent: 1 });
+  lb2.rememberSession("sessione-3", "a");
+  lb2.reportFailure("a", { status: 429, error: "Go usage limit reached" });
+  assert.deepEqual(ids(lb2.orderProviders([P("a"), P("b")], "sessione-3")), ["b", "a"], "exhausted account goes last");
+
+  const lb3 = createProviderLoadBalancer({ now: clock.now, maxConcurrent: 1 });
+  lb3.rememberSession("sessione-4", "a");
+  lb3.acquire("a");
+  assert.deepEqual(ids(lb3.orderProviders([P("a"), P("b")], "sessione-4")), ["b", "a"], "saturated account goes last");
+});
+
+test("session affinity: reserve leasa l'account preferito della sessione", async () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  const accounts = [P("a", { provider: "opencode-go" }), P("b", { provider: "opencode-go" })];
+  lb.rememberSession("sessione-5", "b");
+  const reservation = await lb.reserve(accounts, 0, "sessione-5");
+  assert.equal(reservation.lease.providerId, "b");
+  reservation.lease.release();
+  assert.deepEqual(ids(reservation.providers), ["b", "a"]);
+});
+
+test("session affinity: la mappa e' limitata (le sessioni vecchie vengono scartate)", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  const accounts = [P("a", { provider: "opencode-go" }), P("b", { provider: "opencode-go" })];
+  for (let i = 0; i < 600; i += 1) lb.rememberSession(`s-${i}`, "b");
+  assert.deepEqual(ids(lb.orderProviders(accounts, "s-0")), ["a", "b"], "oldest entry evicted");
+  assert.deepEqual(ids(lb.orderProviders(accounts, "s-599")), ["b", "a"], "newest entry kept");
+});

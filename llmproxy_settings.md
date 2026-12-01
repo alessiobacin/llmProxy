@@ -136,6 +136,12 @@ May be omitted: yes.
 Value when omitted: `4`. `0` disables the cap.  
 Example: `LLMPROXY_PROVIDER_MAX_CONCURRENT=6`
 
+## `LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`
+
+This is the concurrency cap for accounts marked `free_model=true` (default `2`), lower than `LLMPROXY_PROVIDER_MAX_CONCURRENT` because free tiers fail under overload. A `max_concurrent` set on the account itself still wins. Among accounts serving the same model, the one with fewer requests in flight is tried first, so a burst spreads instead of filling the first account. **Service-scoped, hot-reloadable.**
+
+Example: `LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT=1`
+
 ## `LLMPROXY_PROVIDER_QUEUE_MS`
 
 This is how long (in milliseconds) a request waits when every provider is busy or about to recover from a cooldown, instead of failing or overloading a provider (exhausted accounts — no credit or quota — are never waited on). After the budget expires the request proceeds on the best-ordered provider. **Service-scoped, hot-reloadable.**

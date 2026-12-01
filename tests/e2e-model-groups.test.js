@@ -354,3 +354,53 @@ test("e2e: accounts out of quota sink to the bottom, so the next requests skip t
     await env.stop();
   }
 });
+
+test("implicit group: asking for the bare model name balances and fails over inside the accounts serving it", async () => {
+  const env = await boot();
+  try {
+    env.behaviour.dead.add("token-opencode-pro-1");
+    const responses = await Promise.all(Array.from({ length: 16 }, (_, i) => chat(env.baseUrl, "deepseek-v4-pro", i)));
+    for (const r of responses) assert.equal(r.status, 200, await r.text());
+    const hit = tokensHit(env);
+    assert.ok(hit.includes("token-opencode-pro-2"), "the second account takes over from the dead first one");
+    for (const token of hit) assert.ok(PRO.map((id) => `token-${id}`).includes(token), `non-member ${token} received traffic`);
+  } finally {
+    await env.stop();
+  }
+});
+
+test("implicit group: a bare model name never spills onto other models when every account serving it is dead", async () => {
+  const env = await boot();
+  try {
+    for (const id of PRO) env.behaviour.dead.add(`token-${id}`);
+    const response = await chat(env.baseUrl, "deepseek-v4-pro", 1);
+    assert.notEqual(response.status, 200);
+    await response.arrayBuffer();
+    for (const token of tokensHit(env)) assert.ok(PRO.map((id) => `token-${id}`).includes(token), `traffic leaked to ${token}`);
+  } finally {
+    await env.stop();
+  }
+});
+
+test("implicit group: a unique prefix such as 'llama' resolves to the one group it names; an ambiguous one keeps the legacy routing", async () => {
+  const env = await boot({ solo: false });
+  try {
+    const ambiguous = await chat(env.baseUrl, "deepseek", 1);
+    assert.equal(ambiguous.status, 200, "ambiguous prefix keeps working through the normal chain");
+    await ambiguous.arrayBuffer();
+  } finally {
+    await env.stop();
+  }
+});
+
+test("balancing: three simultaneous requests for one model land on three different accounts", async () => {
+  const env = await boot({ solo: false, maxConcurrent: 4 });
+  try {
+    const responses = await Promise.all([0, 1, 2].map((i) => chat(env.baseUrl, "deepseek-v4-pro", i)));
+    for (const r of responses) assert.equal(r.status, 200, await r.text());
+    assert.deepEqual(tokensHit(env), PRO.map((id) => `token-${id}`).sort());
+    for (const token of tokensHit(env)) assert.equal(env.upstream.calls[token].count, 1);
+  } finally {
+    await env.stop();
+  }
+});

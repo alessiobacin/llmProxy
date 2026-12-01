@@ -255,6 +255,8 @@ Esempio: 3 account OpenCode su un modello e 4 su un altro danno `1` (auto) `+ 2`
 
 - Una richiesta su un gruppo è servita **solo** dagli account di quel gruppo; se falliscono tutti, la richiesta fallisce: non finisce mai in silenzio su un altro modello.
 - Un gruppo inesistente risponde `404` con codice `UNKNOWN_MODEL_GROUP` ed elenca i gruppi esistenti.
+- Tra gli account che servono lo stesso modello passa **per primo il meno carico** (a parità vale l'ordine configurato), quindi una raffica di richieste simultanee finisce su account diversi; gli account con `free_model` accettano meno richieste parallele (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2). Una sessione resta sul suo account per la cache dei prompt, a meno che sia più carico di 2 o più richieste rispetto a un fratello.
+- Anche il nome nudo del modello funziona come il gruppo: chiedendo `ernie-5.5-flash` (o solo `ernie`, se indica un solo gruppo) il traffico è bilanciato sugli account che servono quel modello, con failover tra di loro e mai su un altro modello. Tipi/id di provider (`deepseek`, `opencode`) e prefissi ambigui mantengono il significato di sempre.
 - Dentro un gruppo vale il bilanciatore descritto sopra (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldown, coda).
 - Le vecchie etichette `provider:model` continuano a instradare, ma non compaiono più nel catalogo.
 

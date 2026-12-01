@@ -107,3 +107,21 @@ test("instanceModelId builds the model@account label the router already understa
   assert.equal(instanceModelId(meta(2)), "muse-spark-1.3-contributor@opencode-go-m2");
   assert.equal(instanceModelId({ id: "x", default_model: "" }), "");
 });
+
+test("resolveImplicitGroupName maps a bare model name (exact or unique prefix) to the group serving it", () => {
+  const { resolveImplicitGroupName } = require("../lib/provider-groups");
+  const p = (id, model, extra = {}) => ({ id, provider: "opencode", access_token: "x", default_model: model, ...extra });
+  const providers = [
+    p("e1", "ernie-5.5-flash"), p("e2", "ernie-5.5-flash"), p("e3", "ernie-5.5-flash"),
+    p("d1", "deepseek-v4-pro"), p("d2", "deepseek-v4-pro"), p("f1", "deepseek-v4-flash"), p("f2", "deepseek-v4-flash"),
+    p("solo", "llama-3.3-70b"),
+  ];
+  assert.equal(resolveImplicitGroupName(providers, "ernie-5.5-flash"), "ernie-5.5-flash");
+  assert.equal(resolveImplicitGroupName(providers, "ERNIE"), "ernie-5.5-flash", "unique prefix");
+  assert.equal(resolveImplicitGroupName(providers, "deepseek"), null, "two deepseek groups: ambiguous");
+  assert.equal(resolveImplicitGroupName(providers, "llama"), null, "a lone account is not a group");
+  assert.equal(resolveImplicitGroupName(providers, "opencode"), null, "a provider kind is not a model");
+  assert.equal(resolveImplicitGroupName(providers, "e1"), null, "an account id is not a model");
+  assert.equal(resolveImplicitGroupName(providers, ""), null);
+  assert.equal(resolveImplicitGroupName(providers, "zzz"), null);
+});

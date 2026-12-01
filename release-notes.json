@@ -1,4 +1,16 @@
 {
+  "0.3.138": {
+    "it": [
+      "Tra gli account che servono lo stesso modello passa per primo quello con meno richieste in corso (a parità, ordine configurato): una raffica di richieste simultanee si distribuisce invece di riempire il primo account.",
+      "Il nome nudo di un modello (`ernie-5.5-flash`, o un prefisso univoco come `ernie`) si comporta come il gruppo: bilanciamento e failover solo tra gli account che lo servono, mai su un altro modello.",
+      "Gli account `free_model` accettano meno richieste parallele (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2, hot-reload). L'affinità di sessione per la cache dei prompt cede se l'account è 2+ richieste più carico di un gemello."
+    ],
+    "en": [
+      "Among accounts serving the same model, the one with the fewest in-flight requests goes first (ties keep the configured order), so a burst of simultaneous requests spreads out instead of filling the first account.",
+      "A bare model name (`ernie-5.5-flash`, or a unique prefix such as `ernie`) now behaves like the group: balancing and failover only among the accounts serving it, never onto another model.",
+      "`free_model` accounts accept fewer parallel requests (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2, hot-reloadable). Session affinity for the prompt cache yields when the account is 2+ requests busier than a sibling."
+    ]
+  },
   "0.3.137": {
     "it": [
       "Il prefisso `provider#modello` funziona anche con modelli che contengono `:` (per esempio `:free`): prima il nome arrivava al provider con il prefisso, che rispondeva 400 e consumava una richiesta in più.",

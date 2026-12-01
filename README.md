@@ -407,6 +407,8 @@ Example: 3 OpenCode accounts on one model and 4 on another give `1` (auto) `+ 2`
 
 - A group request is served **only** by the accounts of that group, with the model of each account; if every account of the group fails the request fails, it never silently falls onto another model.
 - An unknown group answers `404` with code `UNKNOWN_MODEL_GROUP` and lists the groups that exist.
+- Within the accounts serving the same model the **least loaded one goes first** (ties keep the configured order), so a burst of simultaneous requests lands on different accounts; accounts marked `free_model` accept fewer parallel requests (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2). A session keeps its account for the prompt cache unless that account is 2+ requests busier than a sibling.
+- A bare model name works as the group too: asking for `ernie-5.5-flash` (or just `ernie`, if it names exactly one group) balances over the accounts serving that model and fails over between them, never onto another model. Provider kinds/ids (`deepseek`, `opencode`) and ambiguous prefixes keep their usual meaning.
 - Inside a group the load balancer above applies (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldowns, queue), so a burst on `group:<name>` is spread over its accounts.
 - The older `provider:model` labels keep routing as before; they are simply no longer listed in the catalog.
 

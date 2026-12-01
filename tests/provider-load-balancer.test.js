@@ -542,3 +542,63 @@ test("session affinity: la mappa e' limitata (le sessioni vecchie vengono scarta
   assert.deepEqual(ids(lb.orderProviders(accounts, "s-0")), ["a", "b"], "oldest entry evicted");
   assert.deepEqual(ids(lb.orderProviders(accounts, "s-599")), ["b", "a"], "newest entry kept");
 });
+
+// ── Bilanciamento: meno carico prima, tra gli account dello stesso modello ───────────────────────
+const M = (id, model, extra = {}) => P(id, { provider: "opencode", default_model: model, ...extra });
+
+test("same-model accounts are ordered by load: a burst of requests spreads instead of filling the first account", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  const list = [M("a", "ernie"), M("b", "ernie"), M("c", "ernie")];
+  const served = [];
+  for (let i = 0; i < 4; i += 1) {
+    const first = lb.orderProviders(list)[0];
+    served.push(first.id);
+    lb.acquire(first.id);
+  }
+  assert.deepEqual(served, ["a", "b", "c", "a"], "ties keep the configured order, then it wraps");
+});
+
+test("with no load the configured order is untouched", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  assert.deepEqual(ids(lb.orderProviders([M("a", "ernie"), M("b", "ernie")])), ["a", "b"]);
+});
+
+test("different models keep the configured order whatever the load; same-model accounts swap inside their slots", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now });
+  lb.acquire("a1");
+  const list = [M("a1", "x"), M("b", "y"), M("a2", "x")];
+  assert.deepEqual(ids(lb.orderProviders(list)), ["a2", "b", "a1"]);
+  lb.acquire("b");
+  assert.deepEqual(ids(lb.orderProviders([M("b", "y"), M("c", "z")])), ["b", "c"], "single accounts are never reordered");
+});
+
+test("free accounts get a lower concurrency cap than paid ones, and an own max_concurrent wins", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now, maxConcurrent: 4, freeMaxConcurrent: 2 });
+  const free = M("f", "ernie", { free_model: true });
+  const paid = M("p", "ernie");
+  const own = M("o", "ernie", { free_model: true, max_concurrent: 3 });
+  lb.acquire("f"); lb.acquire("f");
+  for (let i = 0; i < 3; i += 1) { lb.acquire("p"); lb.acquire("o"); }
+  assert.deepEqual(ids(lb.orderProviders([free, paid, own])), ["p", "f", "o"], "free saturated at 2, own cap 3 saturated, paid (cap 4) still has room");
+  lb.acquire("p");
+  assert.deepEqual(ids(lb.orderProviders([free, paid, own])), ["f", "o", "p"], "everyone saturated: least loaded first");
+});
+
+test("fromEnv reads LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT and configure() hot-reloads it", () => {
+  const lb = createProviderLoadBalancer.fromEnv({ LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT: "1" });
+  assert.equal(lb.getConfig().freeMaxConcurrent, 1);
+  lb.configure({ freeMaxConcurrent: 3 });
+  assert.equal(lb.getConfig().freeMaxConcurrent, 3);
+  assert.equal(createProviderLoadBalancer().getConfig().freeMaxConcurrent, 2, "default");
+});
+
+test("session affinity yields to load: the preferred account is dropped once it is 2+ requests busier than a sibling", () => {
+  const lb = createProviderLoadBalancer({ now: makeClock().now, maxConcurrent: 10 });
+  const list = [M("a", "ernie"), M("b", "ernie")];
+  lb.rememberSession("s1", "b");
+  assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["b", "a"], "idle: affinity wins (prompt cache)");
+  lb.acquire("b");
+  assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["b", "a"], "one request busier: still worth the cache");
+  lb.acquire("b");
+  assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["a", "b"], "two busier: the load wins");
+});

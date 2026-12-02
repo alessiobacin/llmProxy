@@ -1,4 +1,16 @@
 {
+  "0.3.139": {
+    "it": [
+      "Generazione di immagini e video tramite kie.ai: `provider:add kie --api-key <key> --img --vid` (modello opzionale dopo il flag, `--img-model`/`--vid-model`); `provider:update` e `provider:list` li gestiscono.",
+      "Nuovi endpoint standard OpenAI: `POST /v1/images/generations`, `POST /v1/videos`, `GET /v1/videos/{id}` e `/content`. Per Anthropic, `/v1/messages` con un modello immagine/video (o prefisso `image:`/`video:`) risponde con l'URL del file, anche in streaming.",
+      "Gli account media usano bilanciamento, failover e gestione crediti esauriti della chat, ma non ricevono mai richieste chat e non compaiono in `/v1/models`. Nuove variabili `LLMPROXY_MEDIA_WAIT_MS` e `LLMPROXY_MEDIA_POLL_INTERVAL_MS`."
+    ],
+    "en": [
+      "Image and video generation through kie.ai: `provider:add kie --api-key <key> --img --vid` (optional model after the flag, `--img-model`/`--vid-model`); `provider:update` and `provider:list` handle them.",
+      "New OpenAI-standard endpoints: `POST /v1/images/generations`, `POST /v1/videos`, `GET /v1/videos/{id}` and `/content`. For Anthropic, `/v1/messages` with an image/video model (or an `image:`/`video:` prefix) answers with the file URL, streaming included.",
+      "Media accounts share the chat balancing, failover and exhausted-credit handling, but never receive chat requests and are not listed in `/v1/models`. New variables `LLMPROXY_MEDIA_WAIT_MS` and `LLMPROXY_MEDIA_POLL_INTERVAL_MS`."
+    ]
+  },
   "0.3.138": {
     "it": [
       "Tra gli account che servono lo stesso modello passa per primo quello con meno richieste in corso (a parità, ordine configurato): una raffica di richieste simultanee si distribuisce invece di riempire il primo account.",
@@ -192,100 +204,196 @@
     ]
   },
   "0.3.54": {
-    "it": ["Changelog 0.3.54: - 0.3.54"],
-    "en": ["Changelog 0.3.54: - 0.3.54"]
+    "it": [
+      "Changelog 0.3.54: - 0.3.54"
+    ],
+    "en": [
+      "Changelog 0.3.54: - 0.3.54"
+    ]
   },
   "0.3.53": {
-    "it": ["Changelog 0.3.53: - 0.3.53"],
-    "en": ["Changelog 0.3.53: - 0.3.53"]
+    "it": [
+      "Changelog 0.3.53: - 0.3.53"
+    ],
+    "en": [
+      "Changelog 0.3.53: - 0.3.53"
+    ]
   },
   "0.3.52": {
-    "it": ["Changelog 0.3.52: - 0.3.52"],
-    "en": ["Changelog 0.3.52: - 0.3.52"]
+    "it": [
+      "Changelog 0.3.52: - 0.3.52"
+    ],
+    "en": [
+      "Changelog 0.3.52: - 0.3.52"
+    ]
   },
   "0.3.51": {
-    "it": ["Changelog 0.3.51: - 0.3.51"],
-    "en": ["Changelog 0.3.51: - 0.3.51"]
+    "it": [
+      "Changelog 0.3.51: - 0.3.51"
+    ],
+    "en": [
+      "Changelog 0.3.51: - 0.3.51"
+    ]
   },
   "0.3.50": {
-    "it": ["Changelog 0.3.50: - 0.3.50"],
-    "en": ["Changelog 0.3.50: - 0.3.50"]
+    "it": [
+      "Changelog 0.3.50: - 0.3.50"
+    ],
+    "en": [
+      "Changelog 0.3.50: - 0.3.50"
+    ]
   },
   "0.3.49": {
-    "it": ["Changelog 0.3.49: - 0.3.49"],
-    "en": ["Changelog 0.3.49: - 0.3.49"]
+    "it": [
+      "Changelog 0.3.49: - 0.3.49"
+    ],
+    "en": [
+      "Changelog 0.3.49: - 0.3.49"
+    ]
   },
   "0.3.48": {
-    "it": ["Changelog 0.3.48: - 0.3.48"],
-    "en": ["Changelog 0.3.48: - 0.3.48"]
+    "it": [
+      "Changelog 0.3.48: - 0.3.48"
+    ],
+    "en": [
+      "Changelog 0.3.48: - 0.3.48"
+    ]
   },
   "0.3.47": {
-    "it": ["Changelog 0.3.47: - 0.3.47"],
-    "en": ["Changelog 0.3.47: - 0.3.47"]
+    "it": [
+      "Changelog 0.3.47: - 0.3.47"
+    ],
+    "en": [
+      "Changelog 0.3.47: - 0.3.47"
+    ]
   },
   "0.3.46": {
-    "it": ["Changelog 0.3.46: - 0.3.46"],
-    "en": ["Changelog 0.3.46: - 0.3.46"]
+    "it": [
+      "Changelog 0.3.46: - 0.3.46"
+    ],
+    "en": [
+      "Changelog 0.3.46: - 0.3.46"
+    ]
   },
   "0.3.45": {
-    "it": ["Changelog 0.3.45: - 0.3.45"],
-    "en": ["Changelog 0.3.45: - 0.3.45"]
+    "it": [
+      "Changelog 0.3.45: - 0.3.45"
+    ],
+    "en": [
+      "Changelog 0.3.45: - 0.3.45"
+    ]
   },
   "0.3.44": {
-    "it": ["Changelog 0.3.44: - 0.3.44"],
-    "en": ["Changelog 0.3.44: - 0.3.44"]
+    "it": [
+      "Changelog 0.3.44: - 0.3.44"
+    ],
+    "en": [
+      "Changelog 0.3.44: - 0.3.44"
+    ]
   },
   "0.3.43": {
-    "it": ["Changelog 0.3.43: - 0.3.43"],
-    "en": ["Changelog 0.3.43: - 0.3.43"]
+    "it": [
+      "Changelog 0.3.43: - 0.3.43"
+    ],
+    "en": [
+      "Changelog 0.3.43: - 0.3.43"
+    ]
   },
   "0.3.42": {
-    "it": ["Changelog 0.3.42: - 0.3.42"],
-    "en": ["Changelog 0.3.42: - 0.3.42"]
+    "it": [
+      "Changelog 0.3.42: - 0.3.42"
+    ],
+    "en": [
+      "Changelog 0.3.42: - 0.3.42"
+    ]
   },
   "0.3.41": {
-    "it": ["Changelog 0.3.41: - 0.3.41"],
-    "en": ["Changelog 0.3.41: - 0.3.41"]
+    "it": [
+      "Changelog 0.3.41: - 0.3.41"
+    ],
+    "en": [
+      "Changelog 0.3.41: - 0.3.41"
+    ]
   },
   "0.3.40": {
-    "it": ["Changelog 0.3.40: - 0.3.40"],
-    "en": ["Changelog 0.3.40: - 0.3.40"]
+    "it": [
+      "Changelog 0.3.40: - 0.3.40"
+    ],
+    "en": [
+      "Changelog 0.3.40: - 0.3.40"
+    ]
   },
   "0.3.39": {
-    "it": ["Changelog 0.3.39: - 0.3.39"],
-    "en": ["Changelog 0.3.39: - 0.3.39"]
+    "it": [
+      "Changelog 0.3.39: - 0.3.39"
+    ],
+    "en": [
+      "Changelog 0.3.39: - 0.3.39"
+    ]
   },
   "0.3.38": {
-    "it": ["Changelog 0.3.38: - 0.3.38"],
-    "en": ["Changelog 0.3.38: - 0.3.38"]
+    "it": [
+      "Changelog 0.3.38: - 0.3.38"
+    ],
+    "en": [
+      "Changelog 0.3.38: - 0.3.38"
+    ]
   },
   "0.3.37": {
-    "it": ["Changelog 0.3.37: - 0.3.37"],
-    "en": ["Changelog 0.3.37: - 0.3.37"]
+    "it": [
+      "Changelog 0.3.37: - 0.3.37"
+    ],
+    "en": [
+      "Changelog 0.3.37: - 0.3.37"
+    ]
   },
   "0.3.36": {
-    "it": ["Changelog 0.3.36: - 0.3.36"],
-    "en": ["Changelog 0.3.36: - 0.3.36"]
+    "it": [
+      "Changelog 0.3.36: - 0.3.36"
+    ],
+    "en": [
+      "Changelog 0.3.36: - 0.3.36"
+    ]
   },
   "0.3.35": {
-    "it": ["Changelog 0.3.35: - 0.3.35"],
-    "en": ["Changelog 0.3.35: - 0.3.35"]
+    "it": [
+      "Changelog 0.3.35: - 0.3.35"
+    ],
+    "en": [
+      "Changelog 0.3.35: - 0.3.35"
+    ]
   },
   "0.3.34": {
-    "it": ["Changelog 0.3.34: - 0.3.34"],
-    "en": ["Changelog 0.3.34: - 0.3.34"]
+    "it": [
+      "Changelog 0.3.34: - 0.3.34"
+    ],
+    "en": [
+      "Changelog 0.3.34: - 0.3.34"
+    ]
   },
   "0.3.33": {
-    "it": ["Changelog 0.3.33: - 0.3.33"],
-    "en": ["Changelog 0.3.33: - 0.3.33"]
+    "it": [
+      "Changelog 0.3.33: - 0.3.33"
+    ],
+    "en": [
+      "Changelog 0.3.33: - 0.3.33"
+    ]
   },
   "0.3.32": {
-    "it": ["Changelog 0.3.32: - 0.3.32"],
-    "en": ["Changelog 0.3.32: - 0.3.32"]
+    "it": [
+      "Changelog 0.3.32: - 0.3.32"
+    ],
+    "en": [
+      "Changelog 0.3.32: - 0.3.32"
+    ]
   },
   "0.3.31": {
-    "it": ["Changelog 0.3.31: - 0.3.31"],
-    "en": ["Changelog 0.3.31: - 0.3.31"]
+    "it": [
+      "Changelog 0.3.31: - 0.3.31"
+    ],
+    "en": [
+      "Changelog 0.3.31: - 0.3.31"
+    ]
   },
   "0.3.30": {
     "it": [

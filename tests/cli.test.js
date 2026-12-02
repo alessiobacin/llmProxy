@@ -5927,3 +5927,124 @@ test("provider:health explains when the service is not reachable", async () => {
   assert.equal(exitCode, 1);
   assert.match(stderr.toString(), /servizio/i);
 });
+
+// ── Media providers: provider:add --img / --vid ─────────────────────────────────────────────────
+function kieCreditFetch(calls = []) {
+  return async (url, init = {}) => {
+    calls.push({ url: String(url), auth: init.headers?.Authorization });
+    const ok = init.headers?.Authorization === "Bearer kie-good-key";
+    return {
+      ok: true,
+      status: 200,
+      async json() { return ok ? { code: 200, msg: "success", data: 4200 } : { code: 401, msg: "You do not have access permissions" }; },
+    };
+  };
+}
+
+function mediaStore(runtimeRoot) {
+  return require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
+}
+
+test("provider:add kie --img --vid saves a media-only account after a credit check (no --model/--vision needed)", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-"));
+  const stdout = createWritableBuffer();
+  const calls = [];
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "kie", "--api-key", "kie-good-key", "--img", "--vid"], {
+    dataRoot: runtimeRoot, stdout, fetchFn: kieCreditFetch(calls),
+  });
+  assert.equal(exitCode, 0, stdout.toString());
+  assert.equal(calls[0].url, "https://api.kie.ai/api/v1/chat/credit");
+  const provider = mediaStore(runtimeRoot).getProvider("kie");
+  assert.equal(provider.provider, "kie");
+  assert.equal(provider.image, true);
+  assert.equal(provider.video, true);
+  assert.equal(provider.default_model, "");
+  assert.match(stdout.toString(), /img/);
+  assert.match(stdout.toString(), /vid/);
+  assert.match(stdout.toString(), /4200/, "shows the credit balance");
+});
+
+test("provider:add kie accepts a model after --img / --vid and the explicit --img-model / --vid-model", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-models-"));
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "kie-b", "--provider", "kie", "--api-key", "kie-good-key", "--img", "nano-banana-pro", "--vid", "--vid-model", "veo3"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), fetchFn: kieCreditFetch(),
+  });
+  assert.equal(exitCode, 0);
+  const provider = mediaStore(runtimeRoot).getProvider("kie-b");
+  assert.equal(provider.image, true);
+  assert.equal(provider.image_model, "nano-banana-pro");
+  assert.equal(provider.video, true);
+  assert.equal(provider.video_model, "veo3");
+});
+
+test("provider:add kie with only --img leaves video off", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-img-"));
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "kie", "--api-key", "kie-good-key", "--img"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), fetchFn: kieCreditFetch(),
+  });
+  assert.equal(exitCode, 0);
+  const provider = mediaStore(runtimeRoot).getProvider("kie");
+  assert.equal(provider.image, true);
+  assert.equal(provider.video, false);
+});
+
+test("provider:add kie without --img/--vid explains what is missing and saves nothing", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-none-"));
+  const stderr = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "kie", "--api-key", "kie-good-key"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), stderr, fetchFn: kieCreditFetch(),
+  });
+  assert.equal(exitCode, 1);
+  assert.match(stderr.toString(), /--img/);
+  assert.match(stderr.toString(), /--vid/);
+  assert.equal(mediaStore(runtimeRoot).getProvider("kie"), null);
+});
+
+test("provider:add kie with a bad key fails the credit check and saves nothing", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-bad-"));
+  const stderr = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "kie", "--api-key", "nope", "--img"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), stderr, fetchFn: kieCreditFetch(),
+  });
+  assert.equal(exitCode, 1);
+  assert.match(stderr.toString(), /401/);
+  assert.equal(mediaStore(runtimeRoot).getProvider("kie"), null);
+});
+
+test("--img / --vid are refused for providers that have no image/video adapter", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-add-chatonly-"));
+  const stderr = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:add", "groq", "--api-key", "k", "--model", "llama-3.3-70b", "--vision", "false", "--img"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), stderr, fetchFn: async () => ({ ok: true, status: 200, async json() { return {}; } }),
+  });
+  assert.equal(exitCode, 1);
+  assert.match(stderr.toString(), /kie/);
+});
+
+test("provider:update toggles --img / --vid and the default media models; provider:list shows them", async () => {
+  const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-kie-update-"));
+  await runCli(["node", "llmproxy", "provider:add", "kie", "--api-key", "kie-good-key", "--img", "--vid"], {
+    dataRoot: runtimeRoot, stdout: createWritableBuffer(), fetchFn: kieCreditFetch(),
+  });
+  const stdout = createWritableBuffer();
+  const exitCode = await runCli(["node", "llmproxy", "provider:update", "kie", "--vid", "false", "--img-model", "flux-2/pro-text-to-image"], {
+    dataRoot: runtimeRoot, stdout,
+  });
+  assert.equal(exitCode, 0, stdout.toString());
+  const provider = mediaStore(runtimeRoot).getProvider("kie");
+  assert.equal(provider.video, false);
+  assert.equal(provider.image, true);
+  assert.equal(provider.image_model, "flux-2/pro-text-to-image");
+
+  const list = createWritableBuffer();
+  await runCli(["node", "llmproxy", "provider:list"], { dataRoot: runtimeRoot, stdout: list, fetchFn: async () => ({ ok: false, status: 404, async json() { return {}; }, async text() { return ""; } }) });
+  assert.match(list.toString(), /img=true/);
+  assert.match(list.toString(), /vid=false/);
+  assert.match(list.toString(), /flux-2\/pro-text-to-image/);
+});
+
+test("provider:available lists kie as an image/video provider", async () => {
+  const stdout = createWritableBuffer();
+  await runCli(["node", "llmproxy", "provider:available"], { dataRoot: fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-avail-kie-")), stdout });
+  assert.match(stdout.toString(), /kie/);
+});

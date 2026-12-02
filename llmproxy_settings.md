@@ -136,6 +136,18 @@ May be omitted: yes.
 Value when omitted: `4`. `0` disables the cap.  
 Example: `LLMPROXY_PROVIDER_MAX_CONCURRENT=6`
 
+## `LLMPROXY_MEDIA_WAIT_MS`
+
+How long (in milliseconds, default `180000`) an image or video request waits for the media provider (kie.ai) to finish. Used by `POST /v1/images/generations` and by `POST /v1/messages` with an image/video model; `POST /v1/videos` never waits (it returns the task right away). On expiry the request answers `504`. **Service-scoped, requires a restart.**
+
+Example: `LLMPROXY_MEDIA_WAIT_MS=300000`
+
+## `LLMPROXY_MEDIA_POLL_INTERVAL_MS`
+
+How often (in milliseconds, default `2000`) llmProxy asks the media provider whether a task is done. **Service-scoped, requires a restart.**
+
+Example: `LLMPROXY_MEDIA_POLL_INTERVAL_MS=1000`
+
 ## `LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`
 
 This is the concurrency cap for accounts marked `free_model=true` (default `2`), lower than `LLMPROXY_PROVIDER_MAX_CONCURRENT` because free tiers fail under overload. A `max_concurrent` set on the account itself still wins. Among accounts serving the same model, the one with fewer requests in flight is tried first, so a burst spreads instead of filling the first account. **Service-scoped, hot-reloadable.**

@@ -412,6 +412,28 @@ Example: 3 OpenCode accounts on one model and 4 on another give `1` (auto) `+ 2`
 - Inside a group the load balancer above applies (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldowns, queue), so a burst on `group:<name>` is spread over its accounts.
 - The older `provider:model` labels keep routing as before; they are simply no longer listed in the catalog.
 
+### Image and video generation (kie.ai)
+
+llmProxy can generate images and videos through [kie.ai](https://kie.ai), with the standard OpenAI endpoints and, for Anthropic clients, through `/v1/messages`. Add the account and say what it makes:
+
+```bash
+llmproxy provider:add kie --api-key <key> --img --vid              # images and video
+llmproxy provider:add kie --api-key <key> --img nano-banana-pro    # images only, with a default model
+llmproxy provider:update kie --vid true --vid-model veo3           # change it later
+```
+
+`--img` enables image generation and `--vid` video generation; a model after the flag (or `--img-model` / `--vid-model`) sets the account's default (otherwise `nano-banana-2` for images and `veo3_fast` for video). The key is checked against the kie.ai credit balance before it is saved, and `provider:list` shows `img=` / `vid=`. A media account **never takes part in chat requests** and is not listed in `/v1/models`.
+
+| Endpoint | Standard | Notes |
+| --- | --- | --- |
+| `POST /v1/images/generations` | OpenAI Images | `prompt`, `model`, `n` (max 4), `size` (mapped to the closest aspect ratio), `response_format` (`url` or `b64_json`). Generic OpenAI names (`dall-e-3`, `gpt-image-1`) use the account's default model; any kie.ai model id passes through (`flux-2/pro-text-to-image`, `seedream/...`). Extensions: `provider` pins one account, `extra_body` is merged into the model input, `image_urls` adds reference images. |
+| `POST /v1/videos` | OpenAI Videos | Returns `{id, object:"video", status:"queued"}` immediately. `model` (`veo3_fast`, `veo3`, `kling/...`, `sora-2` = default), `prompt`, `size`, `seconds`. |
+| `GET /v1/videos/{id}` | OpenAI Videos | `queued` / `in_progress` / `completed` / `failed`. |
+| `GET /v1/videos/{id}/content` | OpenAI Videos | `302` to the finished file (`409` while it is not ready). |
+| `POST /v1/messages` | Anthropic Messages | Anthropic has no image/video generation API: when `model` is an image or video model (`nano-banana-2`, `veo3_fast`, `kling/...`, an account's default model, or `image:<model>` / `video:<model>`), llmProxy generates it and answers with a normal Messages response (or SSE events with `stream: true`) whose text holds the file URL, as a markdown image for pictures. |
+
+Media requests use the same balancing as chat: simultaneous requests spread over the media accounts, an account that is out of credit (`402`) is put at the bottom until all are exhausted (and the SendGrid alert fires), and the next account is tried automatically. Files are kept by kie.ai for 14 days. `LLMPROXY_MEDIA_WAIT_MS` (default 180 s) bounds how long image requests wait; see [`llmproxy_settings.md`](llmproxy_settings.md).
+
 ### Provider-targeted model preferences and fallback chain
 
 You can route different models to different providers directly from `ANTHROPIC_DEFAULT_MODEL` using a comma-separated list. Two syntaxes are supported:
@@ -1263,6 +1285,8 @@ Adds a provider identified by `<id>`. Behaviour depends on the provider type:
 
 - **Copilot OAuth providers** (unknown ids or `copilot`): starts the GitHub Copilot device flow.
 - **API-key providers** (e.g. `openrouter`, `groq`, `anthropic`, `openai`, `deepseek`, `mistral`, `xai`, `perplexity`, `together`, `fireworks`, `kimi`, `meta`, `zai`, `opencode`, `opencode-go`): stores the supplied `--api-key` directly without any browser flow. Requires `--vision <true|false>` to indicate whether the model supports image input.
+
+For image/video providers (`kie`) use `--img` and/or `--vid` instead of `--model` / `--vision`: see [Image and video generation](#image-and-video-generation-kieai).
 
 The `--vision` flag is **mandatory** for API-key providers. When a request contains images, providers with `vision: false` are automatically skipped during fallback.
 

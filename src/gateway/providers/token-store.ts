@@ -22,6 +22,10 @@ interface ProviderToken {
   coding_score?: number;
   vision?: boolean;
   free_model?: boolean;
+  image?: boolean;
+  video?: boolean;
+  image_model?: string;
+  video_model?: string;
   proxy_url?: string;
   proxy_api_key?: string;
   proxy_rotation?: boolean;
@@ -49,7 +53,7 @@ interface TokenStore {
   moveProvider: (providerId: string, position: number) => ProviderToken[];
   clearProvider: (providerId: string) => ProviderToken[] | null;
   renameProvider: (providerId: string, nextName: string) => ProviderToken;
-  updateProvider: (providerId: string, patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "group">> & { group?: string | null }) => ProviderToken;
+  updateProvider: (providerId: string, patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "group" | "image" | "video" | "image_model" | "video_model">> & { group?: string | null }) => ProviderToken;
   getAccessToken: (providerId?: string) => string | null;
   getProviderOrder: () => string[];
 }
@@ -166,6 +170,18 @@ function normalizeProvider(provider: Record<string, unknown> | null | undefined,
   }
   if (provider?.free_model === true || provider?.free_model === false) {
     token.free_model = provider.free_model;
+  }
+  if (provider?.image === true || provider?.image === false) {
+    token.image = provider.image;
+  }
+  if (provider?.video === true || provider?.video === false) {
+    token.video = provider.video;
+  }
+  if (provider?.image_model) {
+    token.image_model = String(provider.image_model).trim();
+  }
+  if (provider?.video_model) {
+    token.video_model = String(provider.video_model).trim();
   }
   if (provider?.proxy_url) {
     token.proxy_url = String(provider.proxy_url).trim();
@@ -369,14 +385,14 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
 
   function updateProvider(
     providerId: string,
-    patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order">> & { group?: string | null },
+    patch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order" | "image" | "video" | "image_model" | "video_model">> & { group?: string | null },
   ): ProviderToken {
     const targetId = normalizeProviderId(providerId);
     if (!targetId) throw new Error("Provider id richiesto");
     const existing = getProvider(targetId);
     if (!existing) throw new Error(`Provider non trovato: ${targetId}`);
 
-    const normalizedPatch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order">> = {};
+    const normalizedPatch: Partial<Pick<ProviderToken, "name" | "vision" | "free_model" | "proxy_rotation" | "proxy_order" | "image" | "video" | "image_model" | "video_model">> = {};
     let groupPatch: { value: string | null } | null = null;
     if (patch && Object.prototype.hasOwnProperty.call(patch, "name")) {
       const newName = String(patch.name ?? "").trim();
@@ -394,6 +410,24 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
         throw new Error("--free-model deve essere true oppure false");
       }
       normalizedPatch.free_model = patch.free_model;
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, "image")) {
+      if (patch.image !== true && patch.image !== false) {
+        throw new Error("--img deve essere true oppure false");
+      }
+      normalizedPatch.image = patch.image;
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, "video")) {
+      if (patch.video !== true && patch.video !== false) {
+        throw new Error("--vid deve essere true oppure false");
+      }
+      normalizedPatch.video = patch.video;
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, "image_model")) {
+      normalizedPatch.image_model = String(patch.image_model ?? "").trim();
+    }
+    if (patch && Object.prototype.hasOwnProperty.call(patch, "video_model")) {
+      normalizedPatch.video_model = String(patch.video_model ?? "").trim();
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, "proxy_rotation")) {
       if (patch.proxy_rotation !== true && patch.proxy_rotation !== false) {
@@ -433,6 +467,16 @@ function createTokenStore(options: { filePath?: string; persistence?: FilePersis
       const merged: ProviderToken = { ...registry.providers[idx]! };
       if (normalizedPatch.vision !== undefined) merged.vision = normalizedPatch.vision;
       if (normalizedPatch.free_model !== undefined) merged.free_model = normalizedPatch.free_model;
+      if (normalizedPatch.image !== undefined) merged.image = normalizedPatch.image;
+      if (normalizedPatch.video !== undefined) merged.video = normalizedPatch.video;
+      if (normalizedPatch.image_model !== undefined) {
+        if (normalizedPatch.image_model) merged.image_model = normalizedPatch.image_model;
+        else delete merged.image_model;
+      }
+      if (normalizedPatch.video_model !== undefined) {
+        if (normalizedPatch.video_model) merged.video_model = normalizedPatch.video_model;
+        else delete merged.video_model;
+      }
       if (normalizedPatch.proxy_rotation !== undefined) merged.proxy_rotation = normalizedPatch.proxy_rotation;
       if (normalizedPatch.proxy_order !== undefined) merged.proxy_order = normalizedPatch.proxy_order;
       if (normalizedPatch.name) merged.name = normalizedPatch.name;

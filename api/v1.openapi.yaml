@@ -617,6 +617,85 @@ paths:
                         label: { type: string, description: "Id to use as `model`, i.e. group:<name>" }
                         models: { type: array, items: { type: string } }
                         members: { type: array, items: { type: string } }
+  /v1/images/generations:
+    post:
+      tags: [media]
+      summary: Image generation (OpenAI Images API) through media accounts (kie.ai), added with `provider:add kie --img`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string }
+                model: { type: string, description: "kie.ai model id, or a generic OpenAI name (dall-e-3, gpt-image-1) mapped to the account default." }
+                n: { type: integer, minimum: 1, maximum: 4 }
+                size: { type: string, example: "1024x1024" }
+                response_format: { type: string, enum: [url, b64_json] }
+                provider: { type: string, description: "Pin one media account." }
+                extra_body: { type: object, description: "Merged into the model input." }
+                image_urls: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Generated images.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  created: { type: integer }
+                  data: { type: array, items: { type: object, properties: { url: { type: string }, b64_json: { type: string } } } }
+        "404": { description: No account generates images. }
+        "504": { description: Timed out (LLMPROXY_MEDIA_WAIT_MS). }
+  /v1/videos:
+    post:
+      tags: [media]
+      summary: Create a video (OpenAI Videos API). Returns immediately with a queued task.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt]
+              properties:
+                prompt: { type: string }
+                model: { type: string }
+                size: { type: string }
+                seconds: { type: string }
+                provider: { type: string }
+      responses:
+        "200":
+          description: Video task.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  object: { type: string, example: video }
+                  status: { type: string, example: queued }
+        "404": { description: No account generates video. }
+  /v1/videos/{id}:
+    get:
+      tags: [media]
+      summary: Video task status (queued, in_progress, completed, failed).
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Status. }
+        "404": { description: Unknown id. }
+  /v1/videos/{id}/content:
+    get:
+      tags: [media]
+      summary: Redirects (302) to the finished video file; 409 while not ready.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to the file. }
+        "409": { description: Not ready. }
   /v1/providers/health:
     get:
       tags: [runtime]

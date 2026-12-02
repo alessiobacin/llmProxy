@@ -218,3 +218,36 @@ test("provider:update can set, change and clear the group", { concurrency: false
   assert.throws(() => store.updateProvider("opencode-go-a", { group: "group:" }), /gruppo/i);
   assert.throws(() => store.updateProvider("missing", { group: "x" }), /non trovato/i);
 });
+
+test("media capabilities (image/video + default models) are stored, reloaded and updatable", { concurrency: false }, () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-media-"));
+  const file = path.join(tempRoot, "copilot-token.json");
+  const store = createTokenStore({ filePath: file });
+  store.saveProvider("kie-1", {
+    access_token: "k", token_type: "api_key", scope: "api_key", provider: "kie", auth_type: "api_key",
+    image: true, video: false, image_model: "nano-banana-pro", video_model: " veo3 ",
+  }, { name: "Kie" });
+  const saved = store.getProvider("kie-1");
+  assert.equal(saved.image, true);
+  assert.equal(saved.video, false);
+  assert.equal(saved.image_model, "nano-banana-pro");
+  assert.equal(saved.video_model, "veo3");
+  assert.equal(createTokenStore({ filePath: file }).getProvider("kie-1").image, true);
+
+  const updated = store.updateProvider("kie-1", { video: true, image_model: "flux-2/pro-text-to-image" });
+  assert.equal(updated.video, true);
+  assert.equal(updated.image, true, "untouched flag kept");
+  assert.equal(updated.image_model, "flux-2/pro-text-to-image");
+  assert.equal(store.updateProvider("kie-1", { image: false }).image, false);
+  assert.equal(store.updateProvider("kie-1", { image_model: "" }).image_model, undefined, "empty clears the default model");
+  assert.throws(() => store.updateProvider("kie-1", { image: "maybe" }), /--img/);
+  assert.throws(() => store.updateProvider("kie-1", { video: "maybe" }), /--vid/);
+});
+
+test("providers without media flags carry no media fields", { concurrency: false }, () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-media-none-"));
+  const store = createTokenStore({ filePath: path.join(tempRoot, "copilot-token.json") });
+  store.saveProvider("p", { access_token: "t", token_type: "api_key", scope: "api_key", provider: "groq", auth_type: "api_key", default_model: "m" }, { name: "P" });
+  const p = store.getProvider("p");
+  for (const key of ["image", "video", "image_model", "video_model"]) assert.equal(p[key], undefined);
+});

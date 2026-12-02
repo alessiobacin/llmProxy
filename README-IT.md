@@ -260,6 +260,28 @@ Esempio: 3 account OpenCode su un modello e 4 su un altro danno `1` (auto) `+ 2`
 - Dentro un gruppo vale il bilanciatore descritto sopra (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldown, coda).
 - Le vecchie etichette `provider:model` continuano a instradare, ma non compaiono più nel catalogo.
 
+### Generazione di immagini e video (kie.ai)
+
+llmProxy genera immagini e video tramite [kie.ai](https://kie.ai), con gli endpoint standard OpenAI e, per i client Anthropic, con `/v1/messages`. Aggiungi l'account indicando cosa produce:
+
+```bash
+llmproxy provider:add kie --api-key <key> --img --vid              # immagini e video
+llmproxy provider:add kie --api-key <key> --img nano-banana-pro    # solo immagini, con modello predefinito
+llmproxy provider:update kie --vid true --vid-model veo3           # modifica successiva
+```
+
+`--img` abilita la generazione di immagini e `--vid` quella di video; un modello dopo il flag (oppure `--img-model` / `--vid-model`) imposta il predefinito dell'account (altrimenti `nano-banana-2` per le immagini e `veo3_fast` per i video). La chiave viene verificata sul credito kie.ai prima del salvataggio e `provider:list` mostra `img=` / `vid=`. Un account media **non partecipa mai alle richieste chat** e non compare in `/v1/models`.
+
+| Endpoint | Standard | Note |
+| --- | --- | --- |
+| `POST /v1/images/generations` | OpenAI Images | `prompt`, `model`, `n` (max 4), `size` (convertito nel formato più vicino), `response_format` (`url` o `b64_json`). I nomi generici OpenAI (`dall-e-3`, `gpt-image-1`) usano il modello predefinito dell'account; qualsiasi id kie.ai passa così com'è (`flux-2/pro-text-to-image`, `seedream/...`). Estensioni: `provider` fissa un account, `extra_body` viene unito all'input del modello, `image_urls` aggiunge immagini di riferimento. |
+| `POST /v1/videos` | OpenAI Videos | Restituisce subito `{id, object:"video", status:"queued"}`. `model` (`veo3_fast`, `veo3`, `kling/...`, `sora-2` = predefinito), `prompt`, `size`, `seconds`. |
+| `GET /v1/videos/{id}` | OpenAI Videos | `queued` / `in_progress` / `completed` / `failed`. |
+| `GET /v1/videos/{id}/content` | OpenAI Videos | `302` al file finito (`409` finché non è pronto). |
+| `POST /v1/messages` | Anthropic Messages | Anthropic non ha un'API di generazione immagini/video: quando `model` è un modello immagine o video (`nano-banana-2`, `veo3_fast`, `kling/...`, il modello predefinito di un account, oppure `image:<modello>` / `video:<modello>`), llmProxy lo genera e risponde con una normale risposta Messages (o eventi SSE con `stream: true`) il cui testo contiene l'URL del file, come immagine markdown per le foto. |
+
+Le richieste media usano lo stesso bilanciamento della chat: le richieste simultanee si distribuiscono sugli account media, un account senza credito (`402`) va in fondo finché non sono esauriti tutti (e parte l'avviso SendGrid) e si passa automaticamente al successivo. kie.ai conserva i file per 14 giorni. `LLMPROXY_MEDIA_WAIT_MS` (default 180 s) limita l'attesa delle richieste immagine; vedi [`llmproxy_settings.md`](llmproxy_settings.md).
+
 ### Preferenze modello per provider e catena di fallback
 
 Puoi instradare modelli diversi su provider diversi direttamente da `ANTHROPIC_DEFAULT_MODEL` usando una lista separata da virgole:
@@ -1038,6 +1060,8 @@ Aggiunge un provider identificato da `<id>`. Il comportamento dipende dal tipo d
 
 - **Provider Copilot OAuth** (id sconosciuti o `copilot`): avvia il device flow di GitHub Copilot.
 - **Provider con API-key** (es. `openrouter`, `qwen`, `groq`, `anthropic`, `openai`, `deepseek`, `mistral`, `xai`, `perplexity`, `together`, `fireworks`, `kimi`, `meta`, `zai`, `opencode`, `opencode-go`): salva direttamente la `--api-key` fornita, senza flusso browser. Richiede `--vision <true|false>` per indicare se il modello supporta l'input di immagini.
+
+Per i provider di immagini/video (`kie`) usa `--img` e/o `--vid` al posto di `--model` / `--vision`: vedi [Generazione di immagini e video](#generazione-di-immagini-e-video-kieai).
 
 Il flag `--vision` è **obbligatorio** per i provider API-key. Quando una richiesta contiene immagini, i provider con `vision: false` vengono automaticamente saltati durante il fallback.
 

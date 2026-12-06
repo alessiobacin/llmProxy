@@ -1259,7 +1259,7 @@ test("provider:test sends the inbound service API key to the local proxy", async
     stdout,
     env: { LLMPROXY_API_KEY: "proxy-local-test" },
     fetchFn: async (url, options = {}) => {
-      requests.push({ url: String(url), headers: options.headers || {} });
+      requests.push({ url: String(url), headers: options.headers || {}, body: options.body ? JSON.parse(options.body) : null });
       if (String(url).endsWith("/v1/messages")) {
         return {
           ok: true,
@@ -1275,6 +1275,10 @@ test("provider:test sends the inbound service API key to the local proxy", async
   assert.equal(exitCode, 0);
   const request = requests.find((entry) => entry.url.endsWith("/v1/messages"));
   assert.equal(request.headers["x-api-key"], "proxy-local-test");
+  assert.equal(request.headers["x-llmproxy-strict-provider"], "true");
+  assert.equal(request.headers["x-llmproxy-strict-model"], "true");
+  assert.equal(request.body.provider, "opencode-otomatik");
+  assert.equal(request.body.model, "deepseek-v4-flash-free");
   assert.match(stdout.toString(), /PASS/);
 });
 
@@ -1399,7 +1403,7 @@ test("provider:test --all-proxies runs real inference across all provider/proxy 
   assert.match(stdout.toString(), /Risultati: 4 pass, 0 fail, 0 skip/);
 });
 
-test("provider:test --all-proxies accepts canonical finalProvider for instance-scoped providers", async () => {
+test("provider:test --all-proxies only accepts the exact tested account", async () => {
   const runtimeRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-cli-provider-test-all-proxies-opencode-instance-"));
   const stdout = createWritableBuffer();
   const tokenStore = require("../lib/token-store").createTokenStore({ filePath: path.join(runtimeRoot, "copilot-token.json") });
@@ -1427,10 +1431,10 @@ test("provider:test --all-proxies accepts canonical finalProvider for instance-s
       event: "request_summary",
       requestId: "req-opencode-instance",
       success: true,
-      finalProvider: "opencode",
+      finalProvider: "opencode-alessio",
       finalModel: body.model,
       finalStatus: 200,
-      providerSequence: [{ provider: "opencode", status: 200, success: true, effective_model: body.model, actual_model: body.model }],
+      providerSequence: [{ provider: "opencode-alessio", status: 200, success: true, effective_model: body.model, actual_model: body.model }],
     })}\n`, "utf8");
     return {
       ok: true,
@@ -3935,9 +3939,11 @@ test("test probes every configured provider with --all-providers", async () => {
   }, { name: "Kimi" });
 
   const requestBodies = [];
+  const requestHeaders = [];
   const fetchFn = async (_url, options = {}) => {
     const body = JSON.parse(String(options.body || "{}"));
     requestBodies.push(body);
+    requestHeaders.push(options.headers || {});
     return {
       ok: true,
       status: 200,
@@ -3960,6 +3966,8 @@ test("test probes every configured provider with --all-providers", async () => {
 
   assert.equal(exitCode, 0);
   assert.deepEqual(requestBodies.filter((body) => body.model).map((body) => [body.provider, body.model]), [["copilot", "gpt-5.4"], ["kimi", "kimi-k2.5"]]);
+  assert.equal(requestHeaders.filter((headers) => headers["x-llmproxy-strict-provider"] === "true").length, 2);
+  assert.equal(requestHeaders.filter((headers) => headers["x-llmproxy-strict-model"] === "true").length, 2);
   assert.match(stdout.toString(), /copilot: ok \(gpt-5\.4\)/);
   assert.match(stdout.toString(), /kimi: ok \(kimi-k2\.5\)/);
   assert.doesNotMatch(stdout.toString(), /ok copilot|ok kimi/);

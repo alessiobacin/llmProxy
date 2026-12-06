@@ -1214,7 +1214,7 @@ Supports two different modes.
 Default mode: provider probe
 
 - `llmproxy test` probes only the active provider and prints one compact line: `ok` or `fail`
-- `llmproxy test --all-providers` probes every configured provider in order and prints one line per provider
+- `llmproxy test --all-providers` probes every configured account with its configured model and prints one line per account; a fallback account cannot make another account's probe pass
 - this mode is meant for operator checks and never prints the assistant body
 
 Inference mode: real fallback execution

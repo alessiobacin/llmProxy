@@ -516,6 +516,32 @@ test("cache e2e: se l'account preferito e' in cooldown la richiesta va sull'altr
   }
 });
 
+test("strict provider probe: un errore dell'account testato non viene mascherato dal fallback", async () => {
+  const env = await boot({
+    providers: [
+      { id: "acct-1", provider: "deepseek", default_model: "deepseek-v4-flash" },
+      { id: "acct-2", provider: "deepseek", default_model: "deepseek-v4-flash" },
+    ],
+    route: (entry) => (entry.headers.Authorization === "Bearer token-acct-1"
+      ? httpError(403, { error: { message: "workspace access denied" } })
+      : chatOk("served by acct-2")),
+  });
+  try {
+    const res = await post(
+      env.baseUrl,
+      "/v1/messages",
+      anthropicBody({ provider: "acct-1" }),
+      { "x-llmproxy-strict-provider": "true", "x-llmproxy-strict-model": "true" },
+    );
+    assert.equal(res.status, 403);
+    assert.equal(env.calls.length, 1, "strict probing must not call another account");
+    assert.equal(env.calls[0].headers.Authorization, "Bearer token-acct-1");
+    assert.equal(env.calls[0].body.model, "deepseek-v4-flash");
+  } finally {
+    await env.stop();
+  }
+});
+
 // ---------------------------------------------------------------------------
 // 8. Body upstream invariato (chiave della cache)
 // ---------------------------------------------------------------------------

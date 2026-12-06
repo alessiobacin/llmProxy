@@ -1,4 +1,12 @@
 {
+  "0.3.141": {
+    "it": [
+      "I test provider ora vincolano la richiesta all’account e al modello configurati: un fallback su un altro account o la sostituzione del modello non può più risultare come test superato."
+    ],
+    "en": [
+      "Provider tests now pin each request to the configured account and model: fallback to another account or model substitution can no longer make a probe pass."
+    ]
+  },
   "0.3.140": {
     "it": [
       "Mantiene la stessa sessione sullo stesso account provider, così le richieste successive possono riutilizzare la cache del contesto. Se l’account non è disponibile o ha esaurito i crediti, il contesto passa al provider di fallback e la sessione si fissa sul nuovo account.",

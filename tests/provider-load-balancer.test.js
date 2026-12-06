@@ -501,10 +501,10 @@ test("session affinity: la stessa sessione torna sull'account che l'ha servita",
   assert.deepEqual(ids(lb.orderProviders(accounts, "sessione-1")), ["c", "a", "b"]);
 });
 
-test("session affinity: non cambia l'ordine tra fornitori diversi (un provider che si riprende torna davanti)", () => {
+test("session affinity: keeps the exact provider first across provider kinds", () => {
   const lb = createProviderLoadBalancer({ now: makeClock().now });
   lb.rememberSession("sessione-6", "groq");
-  assert.deepEqual(ids(lb.orderProviders([P("deepseek"), P("groq")], "sessione-6")), ["deepseek", "groq"]);
+  assert.deepEqual(ids(lb.orderProviders([P("deepseek"), P("groq")], "sessione-6")), ["groq", "deepseek"]);
 });
 
 test("session affinity: cooldown, esaurimento e saturazione restano prioritari (failover invariato)", () => {
@@ -538,9 +538,9 @@ test("session affinity: reserve leasa l'account preferito della sessione", async
 test("session affinity: la mappa e' limitata (le sessioni vecchie vengono scartate)", () => {
   const lb = createProviderLoadBalancer({ now: makeClock().now });
   const accounts = [P("a", { provider: "opencode-go" }), P("b", { provider: "opencode-go" })];
-  for (let i = 0; i < 600; i += 1) lb.rememberSession(`s-${i}`, "b");
+  for (let i = 0; i < 5001; i += 1) lb.rememberSession(`s-${i}`, "b");
   assert.deepEqual(ids(lb.orderProviders(accounts, "s-0")), ["a", "b"], "oldest entry evicted");
-  assert.deepEqual(ids(lb.orderProviders(accounts, "s-599")), ["b", "a"], "newest entry kept");
+  assert.deepEqual(ids(lb.orderProviders(accounts, "s-5000")), ["b", "a"], "newest entry kept");
 });
 
 // ── Bilanciamento: meno carico prima, tra gli account dello stesso modello ───────────────────────
@@ -592,7 +592,7 @@ test("fromEnv reads LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT and configure() hot-re
   assert.equal(createProviderLoadBalancer().getConfig().freeMaxConcurrent, 2, "default");
 });
 
-test("session affinity yields to load: the preferred account is dropped once it is 2+ requests busier than a sibling", () => {
+test("session affinity keeps the preferred account while it remains available, regardless of load", () => {
   const lb = createProviderLoadBalancer({ now: makeClock().now, maxConcurrent: 10 });
   const list = [M("a", "ernie"), M("b", "ernie")];
   lb.rememberSession("s1", "b");
@@ -600,5 +600,5 @@ test("session affinity yields to load: the preferred account is dropped once it 
   lb.acquire("b");
   assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["b", "a"], "one request busier: still worth the cache");
   lb.acquire("b");
-  assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["a", "b"], "two busier: the load wins");
+  assert.deepEqual(ids(lb.orderProviders(list, "s1")), ["b", "a"], "the session stays pinned even when another account is less loaded");
 });

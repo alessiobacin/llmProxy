@@ -1,4 +1,14 @@
 {
+  "0.3.140": {
+    "it": [
+      "Mantiene la stessa sessione sullo stesso account provider, così le richieste successive possono riutilizzare la cache del contesto. Se l’account non è disponibile o ha esaurito i crediti, il contesto passa al provider di fallback e la sessione si fissa sul nuovo account.",
+      "Registra separatamente i token letti e scritti nella cache del provider, rendendo visibile il risparmio nei dati di metering."
+    ],
+    "en": [
+      "Keeps a session on the same provider account so later requests can reuse its context cache. If that account is unavailable or out of credits, the request falls back with the full context and pins the session to the new account.",
+      "Records provider cache read and write tokens separately so cache savings are visible in metering."
+    ]
+  },
   "0.3.139": {
     "it": [
       "Generazione di immagini e video tramite kie.ai: `provider:add kie --api-key <key> --img --vid` (modello opzionale dopo il flag, `--img-model`/`--vid-model`); `provider:update` e `provider:list` li gestiscono.",

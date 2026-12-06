@@ -96,6 +96,7 @@ interface GatewayRequestParams {
   endpointPreferences: unknown;
   availableModels: string[];
   providerCandidates?: Record<string, unknown>[] | null;
+  preferRequestedModel?: boolean;
   proxyRegistryFile?: string;
   loadBalancer?: unknown;
 }
@@ -342,12 +343,13 @@ async function executeGatewayRequest(params: GatewayRequestParams): Promise<void
     inlineInferenceInfo: params.inlineInferenceInfo,
     tokenStore: params.tokenStore,
     logger: params.logger,
-        fetchFn: params.fetchFn,
-        endpointPreferences: params.endpointPreferences,
-        availableModels: params.availableModels,
-        providerCandidates: params.providerCandidates,
-        proxyRegistryFile: params.proxyRegistryFile,
-        loadBalancer: params.loadBalancer,
+    fetchFn: params.fetchFn,
+    endpointPreferences: params.endpointPreferences,
+    availableModels: params.availableModels,
+    providerCandidates: params.providerCandidates,
+    preferRequestedModel: params.preferRequestedModel,
+    proxyRegistryFile: params.proxyRegistryFile,
+    loadBalancer: params.loadBalancer,
     });
 }
 

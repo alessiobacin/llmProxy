@@ -70,6 +70,8 @@ interface MeteringRecordInput {
   errorCode?: string | null;
   promptTokens?: number | null;
   completionTokens?: number | null;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
   totalTokens?: number | null;
   hierarchyContext?: HierarchyContext | null;
   meteringContext?: MeteringContext | null;
@@ -97,6 +99,8 @@ interface MeteringRecord {
   total_tokens: number | null;
   tokens_input: number | null;
   tokens_output: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
   master_company: string | null;
   tenant_id: string | null;
   client_id: string | null;
@@ -195,6 +199,8 @@ function buildMeteringRecord(input: MeteringRecordInput = {}): MeteringRecord {
     total_tokens: totalTokens,
     tokens_input: promptTokens,
     tokens_output: completionTokens,
+    cache_read_tokens: typeof input.cacheReadTokens === "number" ? input.cacheReadTokens : null,
+    cache_write_tokens: typeof input.cacheWriteTokens === "number" ? input.cacheWriteTokens : null,
     master_company: hierarchyContext?.master_company ?? null,
     tenant_id: hierarchyContext?.tenant_id ?? null,
     client_id: hierarchyContext?.client_id ?? null,

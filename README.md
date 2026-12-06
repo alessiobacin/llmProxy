@@ -382,7 +382,7 @@ Both are hot-reloadable (`llmproxy config:set ... --scope service`). Live state:
 
 **Accounts out of quota or credit sink to the bottom, with no timer.** When an upstream answers `402`, or `429` with a usage-limit/insufficient-balance message (or a `429` without `Retry-After`), the account is marked exhausted: since credits do not come back in a few minutes, it is not retried on a schedule. It stays at the end of the call order until **every** account is exhausted; then they are retried oldest failure first. The only expiry is a reset time announced by the provider itself (e.g. "resets in 2d 8h"). Healthy accounts stay on top, so after the first request that discovers the exhausted ones the following requests try a single account. A successful answer clears the state at once, and it is saved in `provider-health.json` (service data folder) so it survives restarts. A `429` with a short `Retry-After`, and any other failure (`5xx`, network, timeout), remain a brief cooldown (3s growing to 60s). When an account becomes exhausted llmProxy sends a SendGrid email (`provider_credit_exhausted`) that includes a table with the situation of **all** providers. See the live state with `llmp providers:health` (`GET /v1/providers/health`, also available on the Docker service, where `/api/*` is not registered); `POST /api/providers/load/reset` (body `{"id":"<account>"}`, or empty for all) lifts the state manually, e.g. after a top-up.
 
-### Choosing the LLM: auto, group or single account
+### Choosing the LLM: auto, group or account preference
 
 The model selector of a client (`GET /v1/models`) offers three kinds of choices:
 
@@ -390,7 +390,7 @@ The model selector of a client (`GET /v1/models`) offers three kinds of choices:
 |---|---|---|
 | Auto | `llmproxy` | picks by itself among all providers (order, load, fallback) |
 | Group of accounts | `group:<name>` | spreads the traffic over **all the accounts that serve that LLM**, balancing the load; failover stays inside the group |
-| Single account | `<model>@<account id>` | uses exactly that account, no fallback |
+| Account preference | `<model>@<account id>` | starts with that account; falls back if it is unavailable |
 
 Example: 3 OpenCode accounts on one model and 4 on another give `1` (auto) `+ 2` (groups) `+ 7` (accounts) `= 10` options. A client can use one group for a task and the other group for the next one.
 
@@ -407,7 +407,7 @@ Example: 3 OpenCode accounts on one model and 4 on another give `1` (auto) `+ 2`
 
 - A group request is served **only** by the accounts of that group, with the model of each account; if every account of the group fails the request fails, it never silently falls onto another model.
 - An unknown group answers `404` with code `UNKNOWN_MODEL_GROUP` and lists the groups that exist.
-- Within the accounts serving the same model the **least loaded one goes first** (ties keep the configured order), so a burst of simultaneous requests lands on different accounts; accounts marked `free_model` accept fewer parallel requests (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2). A session keeps its account for the prompt cache unless that account is 2+ requests busier than a sibling.
+- Within the accounts serving the same model the **least loaded one goes first** (ties keep the configured order), so a burst of new sessions lands on different accounts; accounts marked `free_model` accept fewer parallel requests (`LLMPROXY_PROVIDER_FREE_MAX_CONCURRENT`, default 2). A session stays on the exact account that last served it while that account is available, even across provider kinds. If it is cooling, exhausted, saturated, or fails, routing falls back; the first successful fallback becomes the session's preferred account. Session affinity is retained for up to 7 days and survives service restarts.
 - A bare model name works as the group too: asking for `ernie-5.5-flash` (or just `ernie`, if it names exactly one group) balances over the accounts serving that model and fails over between them, never onto another model. Provider kinds/ids (`deepseek`, `opencode`) and ambiguous prefixes keep their usual meaning.
 - Inside a group the load balancer above applies (`LLMPROXY_PROVIDER_MAX_CONCURRENT`, cooldowns, queue), so a burst on `group:<name>` is spread over its accounts.
 - The older `provider:model` labels keep routing as before; they are simply no longer listed in the catalog.
@@ -640,7 +640,8 @@ Returns raw metering records. Each record is an audit-ready snapshot of a single
 | `provider` / `model_used` | What actually served the request |
 | `duration_ms` | Wall-clock latency from receipt to response |
 | `success` / `error_code` | Outcome |
-| `tokens_input` / `tokens_output` | Token counts |
+| `tokens_input` / `tokens_output` | Token counts; input includes cache-read and cache-write tokens |
+| `cache_read_tokens` / `cache_write_tokens` | Provider-reported prompt-cache token counts (zero when the provider reports no cache usage) |
 | `fallback_count` | How many providers were tried before success |
 | `master_company` / `tenant_id` / `client_id` / `project_id` | Billing hierarchy |
 | `scope_type` / `scope_id` | Current billing scope |
@@ -1002,7 +1003,7 @@ Choose the id according to the desired behavior:
 
 - `llmproxy`: dynamic routing. LLMProxy picks from the current provider order, applies its routing rules, and falls back when needed. This is the recommended default model for a client.
 - `group:<name>`: spreads the request over every account of that group (same LLM, different accounts), balancing the load.
-- `<model>@<account id>`: pins the request to that single account, for example `deepseek-v4-flash@opencode-bacin`.
+- `<model>@<account id>`: prefers that account for the session, for example `deepseek-v4-flash@opencode-bacin`; if it fails or is unavailable, llmProxy falls back and keeps the successful account for later turns.
 
 The endpoint is live: adding or removing a provider immediately changes the API catalog. Clients that cache models need to refresh their cache or model list.
 

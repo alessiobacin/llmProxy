@@ -156,6 +156,8 @@ test("cache e2e: provider Anthropic non-stream, cache_read resta e il metering c
     assert.equal(body.usage.cache_read_input_tokens, 800);
     assert.equal(body.usage.cache_creation_input_tokens, 30);
     assert.equal(usageRecord(env.meteringSink).tokens_input, 950, "metering must count the total, cache included");
+    assert.equal(usageRecord(env.meteringSink).cache_read_tokens, 800);
+    assert.equal(usageRecord(env.meteringSink).cache_write_tokens, 30);
   } finally {
     await env.stop();
   }
@@ -183,6 +185,8 @@ test("cache e2e: provider Anthropic stream, usage di message_delta con cache e m
     assert.equal(payload.usage.input_tokens, 120);
     assert.equal(payload.usage.cache_read_input_tokens, 800);
     assert.equal(usageRecord(env.meteringSink).tokens_input, 920, "metering must count the total, cache included");
+    assert.equal(usageRecord(env.meteringSink).cache_read_tokens, 800);
+    assert.equal(usageRecord(env.meteringSink).cache_write_tokens, 0);
   } finally {
     await env.stop();
   }
@@ -209,6 +213,8 @@ test("cache e2e: provider openai-chat, /v1/messages mostra input_tokens = totale
     assert.equal(body.usage.output_tokens, 40);
     assert.equal(body.usage.cache_read_input_tokens, 800);
     assert.equal(usageRecord(env.meteringSink).tokens_input, 920);
+    assert.equal(usageRecord(env.meteringSink).cache_read_tokens, 800);
+    assert.equal(usageRecord(env.meteringSink).cache_write_tokens, 0);
   } finally {
     await env.stop();
   }

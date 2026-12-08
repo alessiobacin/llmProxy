@@ -1,4 +1,14 @@
 {
+  "0.3.142": {
+    "it": [
+      "Corregge `llmproxy stats`: il sink JSONL viene aggregato in streaming su tutti i record invece di fermarsi ai primi 1.000.",
+      "Mostra token letti/scritti dalla cache prompt, quota di input servita dalla cache e quante richieste richiedono contabilizzazione; chiarisce che gli importi monetari non sono registrati nel metering."
+    ],
+    "en": [
+      "Fixes `llmproxy stats`: the JSONL sink is streamed and aggregated across all records instead of stopping at the first 1,000.",
+      "Shows prompt-cache read/write tokens, the input share served from cache, and how many requests require cost accounting; clarifies that monetary amounts are not stored in metering."
+    ]
+  },
   "0.3.141": {
     "it": [
       "I test provider ora vincolano la richiesta all’account e al modello configurati: un fallback su un altro account o la sostituzione del modello non può più risultare come test superato."

@@ -1040,8 +1040,11 @@ Usalo quando vuoi una vista rapida operativa di:
 
 - richieste totali, riuscite e fallite
 - token input/output/totali
+- token di lettura/scrittura della cache prompt dichiarati dal provider e quota di input letta dalla cache
 - utilizzo per provider
 - utilizzo per modello
+
+Con un sink JSONL locale, il comando legge e aggrega tutto il file in streaming, senza applicare il limite di 1.000 record usato dalle query paginated. Mostra anche quante richieste richiedono la contabilizzazione dei costi; non calcola importi monetari perché i record metering non salvano prezzi provider o importi fatturati.
 
 ### `llmproxy stats:reset`
 

@@ -1266,8 +1266,11 @@ Use it when you want a quick operator view of:
 
 - total requests, successes, and failures
 - input/output/total tokens
+- provider-reported prompt-cache read/write tokens and cache-read share of input
 - per-provider usage
 - per-model usage
+
+For a local JSONL sink, the command streams and aggregates the complete file instead of applying the 1,000-record page limit used by record queries. It also reports how many requests require cost accounting; it does not calculate monetary cost because metering records do not store provider prices or billed amounts.
 
 ### `llmproxy stats:reset`
 

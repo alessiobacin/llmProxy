@@ -305,7 +305,7 @@ test("createJsonlMeteringSink.computeStats returns aggregate stats with by_model
   await sink.record({ request_id: "r-1", provider: "openai", model_used: "gpt-4.1", success: true, tokens_input: 10, tokens_output: 5, timestamp: "2026-05-01T10:00:00Z" });
   await sink.record({ request_id: "r-2", provider: "openai", model_used: "gpt-4.1", success: true, tokens_input: 20, tokens_output: 10, timestamp: "2026-05-02T10:00:00Z" });
 
-  const stats = sink.computeStats({});
+  const stats = await sink.computeStats({});
   assert.equal(stats.total_requests, 2);
   assert.equal(stats.by_provider.openai.requests, 2);
   assert.equal(stats.by_model["gpt-4.1"].requests, 2);

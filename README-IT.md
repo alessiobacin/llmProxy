@@ -1057,7 +1057,7 @@ llmproxy stats:reset
 - Il comando **non accetta flag**: qualsiasi flag (incluso il legacy `--hard`) viene rifiutato con exit code `1` e il messaggio `Flag non supportato per stats:reset: --<flag>`, e il file metering viene lasciato intatto.
 - Senza flag, tronca i record metering e stampa `Statistiche azzerate: metering.` (exit `0`); se non esiste alcun file di statistiche segnala `Nessun file di statistiche trovato` (exit `0`).
 
-### `llmproxy provider:add <id> [--name <name>] [--api-key <key>] [--model <model>] [--vision <true|false>] [--plan <plan>]`
+### `llmproxy provider:add <id> [--name <name>] [--api-key <key>] [--model <model>] [--vision <true|false>] [--plan <plan>]` oppure endpoint custom
 
 Aggiunge un provider identificato da `<id>`. Il comportamento dipende dal tipo di provider:
 
@@ -1065,6 +1065,15 @@ Aggiunge un provider identificato da `<id>`. Il comportamento dipende dal tipo d
 - **Provider con API-key** (es. `openrouter`, `qwen`, `groq`, `anthropic`, `openai`, `deepseek`, `mistral`, `xai`, `perplexity`, `together`, `fireworks`, `kimi`, `meta`, `zai`, `opencode`, `opencode-go`): salva direttamente la `--api-key` fornita, senza flusso browser. Richiede `--vision <true|false>` per indicare se il modello supporta l'input di immagini.
 
 Per i provider di immagini/video (`kie`) usa `--img` e/o `--vid` al posto di `--model` / `--vision`: vedi [Generazione di immagini e video](#generazione-di-immagini-e-video-kieai).
+
+Per qualunque servizio compatibile con OpenAI Chat Completions o Anthropic Messages, usa `--endpoint` e `--protocol` al posto dell'id provider. L'endpoint è l'URL base API: llmProxy aggiunge `/chat/completions` per OpenAI e `/v1/messages` (oppure `/messages` se l'endpoint termina già con `/v1`) per Anthropic. Puoi indicare anche l'URL completo dell'operazione. Prima di salvare chiave ed endpoint, il comando verifica il modello con una richiesta minima.
+
+```bash
+llmproxy provider:add --endpoint https://api.orcarouter.ai/v1 --protocol openai --name OrcaRouter --api-key "$ORCAROUTER_API_KEY" --model deepseek/deepseek-v4.1-flash-free --vision false --free-model true
+llmproxy provider:add --endpoint https://api.example.ai --protocol anthropic --name "Custom Anthropic API" --api-key "$CUSTOM_ANTHROPIC_API_KEY" --model claude-sonnet-4-5 --vision true
+```
+
+`--protocol` accetta `openai` / `openai-compatible` oppure `anthropic` / `anthropic-compatible`. `--name` identifica l'istanza nell'elenco fallback. Gli endpoint custom usano autenticazione API key standard; non attivano OAuth, billing o discovery specifici del provider.
 
 Il flag `--vision` è **obbligatorio** per i provider API-key. Quando una richiesta contiene immagini, i provider con `vision: false` vengono automaticamente saltati durante il fallback.
 
@@ -1088,6 +1097,8 @@ Provider noti con API-key:
 | `zai` / `z.ai` | Z.ai |
 | `opencode` | OpenCode Zen (consumo) |
 | `opencode-go` | OpenCode Go |
+| `custom-openai` | Qualunque endpoint compatibile con OpenAI Chat Completions (configurato con `--endpoint`) |
+| `custom-anthropic` | Qualunque endpoint compatibile con Anthropic Messages (configurato con `--endpoint`) |
 
 Nota `qwen`: `llmproxy` usa automaticamente l'endpoint OpenAI-compatible del Token Plan per le chiavi `sk-sp-...` e continua a usare `dashscope-intl` per le normali chiavi pay-as-you-go. Se vuoi forzare esplicitamente la scelta in configurazione, usa `--plan subscription` oppure `--plan payg`.
 

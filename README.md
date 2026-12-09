@@ -165,6 +165,8 @@ If you want an API-key provider instead, no `/login` is required:
 ```bash
 llmproxy provider:add openrouter --api-key "$OPENROUTER_API_KEY" --model openai/gpt-4o --vision true
 llmproxy provider:add meta --api-key "$MODEL_API_KEY" --model muse-spark-1.2 --vision true
+llmproxy provider:add --endpoint https://api.orcarouter.ai/v1 --protocol openai --name OrcaRouter --api-key "$ORCAROUTER_API_KEY" --model deepseek/deepseek-v4.1-flash-free --vision false --free-model true
+llmproxy provider:add --endpoint https://api.example.ai --protocol anthropic --name "Custom Anthropic API" --api-key "$CUSTOM_ANTHROPIC_API_KEY" --model claude-sonnet-4-5 --vision true
 ```
 
 The `meta` provider talks to the Meta AI Responses API
@@ -1283,7 +1285,7 @@ llmproxy stats:reset
 - The command accepts **no flags**: any flag (including the legacy `--hard`) is rejected with exit code `1` and the message `Flag non supportato per stats:reset: --<flag>`, and the metering file is left untouched.
 - Without flags, it truncates the metering records and prints `Statistiche azzerate: metering.` (exit `0`); if no statistics file exists it reports `Nessun file di statistiche trovato` (exit `0`).
 
-### `llmproxy provider:add <id> [--name <name>] [--api-key <key>] [--model <model>] [--vision <true|false>] [--plan <plan>]`
+### `llmproxy provider:add <id> [--name <name>] [--api-key <key>] [--model <model>] [--vision <true|false>] [--plan <plan>]` or custom endpoint
 
 Adds a provider identified by `<id>`. Behaviour depends on the provider type:
 
@@ -1291,6 +1293,15 @@ Adds a provider identified by `<id>`. Behaviour depends on the provider type:
 - **API-key providers** (e.g. `openrouter`, `groq`, `anthropic`, `openai`, `deepseek`, `mistral`, `xai`, `perplexity`, `together`, `fireworks`, `kimi`, `meta`, `zai`, `opencode`, `opencode-go`): stores the supplied `--api-key` directly without any browser flow. Requires `--vision <true|false>` to indicate whether the model supports image input.
 
 For image/video providers (`kie`) use `--img` and/or `--vid` instead of `--model` / `--vision`: see [Image and video generation](#image-and-video-generation-kieai).
+
+For any OpenAI Chat Completions or Anthropic Messages compatible service, use `--endpoint` and `--protocol` instead of a provider id. The endpoint is the API base URL; llmProxy appends `/chat/completions` for OpenAI-compatible services and `/v1/messages` (or `/messages` when the endpoint already ends in `/v1`) for Anthropic-compatible services. You can also pass a complete operation URL. The command probes the model before saving the API key and endpoint.
+
+```bash
+llmproxy provider:add --endpoint https://api.orcarouter.ai/v1 --protocol openai --name OrcaRouter --api-key "$ORCAROUTER_API_KEY" --model deepseek/deepseek-v4.1-flash-free --vision false --free-model true
+llmproxy provider:add --endpoint https://api.example.ai --protocol anthropic --name "Custom Anthropic API" --api-key "$CUSTOM_ANTHROPIC_API_KEY" --model claude-sonnet-4-5 --vision true
+```
+
+`--protocol` accepts `openai` / `openai-compatible` or `anthropic` / `anthropic-compatible`. `--name` identifies the provider instance in the fallback list. Custom endpoints support standard API-key authentication; provider-specific OAuth, billing, and model discovery are not included.
 
 The `--vision` flag is **mandatory** for API-key providers. When a request contains images, providers with `vision: false` are automatically skipped during fallback.
 
@@ -1314,6 +1325,8 @@ Known API-key providers:
 | `meta` | Meta AI (Responses API `api.meta.ai/v1/responses`, default model `muse-spark-1.2`) |
 | `opencode` | OpenCode Zen (pay-as-you-go) |
 | `opencode-go` | OpenCode Go |
+| `custom-openai` | Any endpoint compatible with OpenAI Chat Completions (configured with `--endpoint`) |
+| `custom-anthropic` | Any endpoint compatible with Anthropic Messages (configured with `--endpoint`) |
 
 `qwen` note: `llmproxy` automatically uses the Token Plan OpenAI-compatible endpoint for `sk-sp-...` keys and keeps using `dashscope-intl` for standard pay-as-you-go keys. If you want to force the choice during setup, use `--plan subscription` or `--plan payg`.
 

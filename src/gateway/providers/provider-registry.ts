@@ -25,6 +25,8 @@ const SUPPORTED_PROVIDERS = [
   "nvidia",
   "vercel-ai-gateway",
   "meta",
+  "custom-openai",
+  "custom-anthropic",
 ] as const;
 
 const VALID_SCOPE_TYPES = ["master", "agency", "client", "project", "user"] as const;

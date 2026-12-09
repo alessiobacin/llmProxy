@@ -798,7 +798,7 @@ paths:
   /api/providers/{id}/api-key:
     post:
       tags: [control-plane]
-      summary: Set an API-key credential for a known provider (non-Copilot).
+      summary: Set an API-key credential for a known provider or a custom OpenAI/Anthropic-compatible endpoint.
       requestBody:
         required: true
         content:
@@ -811,6 +811,8 @@ paths:
                 name: {type: string}
                 model: {type: string}
                 vision: {type: boolean, default: true}
+                endpoint: {type: string, description: API base URL for custom compatible providers.}
+                protocol: {type: string, enum: [openai, openai-compatible, anthropic, anthropic-compatible]}
       responses:
         "200":
           description: CLI-style command response.

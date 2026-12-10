@@ -1,4 +1,14 @@
 {
+  "0.3.146": {
+    "it": [
+      "Estende `llmproxy provider:usage` con consumo token e cache per account/modello su giorno UTC, settimana ISO e mese di calendario, incluse le date di reset.",
+      "Aggiunge il report JSON `GET /api/providers/usage/report` e quote upstream per account dove disponibili: percentuali/reset OpenCode Go, limiti e consumi OpenRouter, saldo DeepSeek."
+    ],
+    "en": [
+      "Extends `llmproxy provider:usage` with per-account/model token and cache usage for the UTC day, ISO week, and calendar month, including reset times.",
+      "Adds the `GET /api/providers/usage/report` JSON report and account-level upstream data where available: OpenCode Go percentages/resets, OpenRouter usage/limits, and DeepSeek balance."
+    ]
+  },
   "0.3.145": {
     "it": [
       "Corregge il routing degli account con endpoint compatibile personalizzato: endpoint e protocollo vengono mantenuti anche quando il provider diventa un candidato del gateway."

@@ -639,6 +639,7 @@ GET    /api/providers/status
 GET    /api/providers/load
 GET    /api/providers/groups
 GET    /api/providers/usage
+GET    /api/providers/usage/report
 POST   /api/providers/{id}/login
 POST   /api/providers/{id}/api-key
 POST   /api/providers/order
@@ -961,6 +962,7 @@ Dopo che uno di questi client (o VS Code Chat) e` configurato, `llmproxy provide
 | _(solo REST)_ | `GET /api/providers/load` — stato live del bilanciatore (richieste in corso, cooldown, contatori) |
 | `llmproxy provider:groups` | `GET /api/providers/groups` |
 | `llmproxy provider:usage` | `GET /api/providers/usage` |
+| _(solo REST)_ | `GET /api/providers/usage/report` — JSON dettagliato per account/modello e finestre UTC |
 | `llmproxy provider:add <id> [--name <n>] [--vision <t|f>]` | `POST /api/providers/{id}/login` |
 | `llmproxy provider:add <id> --api-key <key> --vision <t|f>` | `POST /api/providers/{id}/api-key` |
 | `llmproxy provider:key <id> --api-key <key> [--vision <t|f>]` | `POST /api/providers/{id}/api-key` |
@@ -1045,6 +1047,12 @@ Usalo quando vuoi una vista rapida operativa di:
 - utilizzo per modello
 
 Con un sink JSONL locale, il comando legge e aggrega tutto il file in streaming, senza applicare il limite di 1.000 record usato dalle query paginated. Mostra anche quante richieste richiedono la contabilizzazione dei costi; non calcola importi monetari perché i record metering non salvano prezzi provider o importi fatturati.
+
+### `llmproxy provider:usage`
+
+Mostra per ogni account configurato i token osservati da llmProxy per modello e per giorno UTC, settimana ISO UTC e mese di calendario UTC, includendo i token di cache e la data di reset dei periodi locali. Dove il provider offre una API di quota collegata, mostra anche quel dato: OpenCode Go restituisce percentuale consumata e reset per finestra rolling di 5 ore, settimana e ciclo mensile; OpenRouter restituisce consumi monetari e limiti della chiave; DeepSeek restituisce il saldo account. Per gli altri provider la soglia upstream è indicata come non disponibile via API.
+
+La quota Go è una allowance condivisa tra i modelli, non un tetto in token. Il report mostra quindi la percentuale upstream esatta e separa i token locali per modello; l’endpoint non espone token assoluti. I consumi locali includono solo richieste passate da llmProxy. `GET /api/providers/usage/report` restituisce lo stesso report in JSON.
 
 ### `llmproxy stats:reset`
 

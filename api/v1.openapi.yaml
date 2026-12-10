@@ -776,14 +776,46 @@ paths:
   /api/providers/usage:
     get:
       tags: [control-plane]
-      summary: Show token usage breakdown by provider and model.
+      summary: Show token usage and upstream quota breakdown by provider account and model.
       responses:
         "200":
-          description: CLI-style command response.
+          description: CLI-style usage report with UTC daily, weekly, monthly local consumption and available provider quota data.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CliCommandResponse'
+  /api/providers/usage/report:
+    get:
+      tags: [control-plane]
+      summary: Return structured provider account and model usage periods and upstream quotas.
+      responses:
+        "200":
+          description: JSON report with local metering and any available upstream usage quota data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, report]
+                properties:
+                  success: { type: boolean }
+                  report:
+                    type: object
+                    properties:
+                      generatedAt: { type: string, format: date-time }
+                      timezone: { type: string, example: UTC }
+                      providerCount: { type: integer }
+                      providers:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id: { type: string }
+                            name: { type: string }
+                            provider: { type: string }
+                            defaultModel: { type: [string, "null"] }
+                            periods: { type: object, description: Per-account daily, ISO-weekly and calendar-month UTC token consumption. }
+                            models: { type: array, description: Per-model local token consumption and provider catalogue allowances where available. }
+                            upstream: { type: object, description: Provider API quota response; status is available, unavailable, not_configured, or not_supported. }
   /api/providers/{id}/login:
     post:
       tags: [control-plane]

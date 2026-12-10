@@ -831,6 +831,7 @@ GET    /api/providers/status
 GET    /api/providers/load
 GET    /api/providers/groups
 GET    /api/providers/usage
+GET    /api/providers/usage/report
 POST   /api/providers/{id}/login
 POST   /api/providers/{id}/api-key
 POST   /api/providers/order
@@ -1161,6 +1162,7 @@ Once any of these clients (or VS Code Chat) is configured, `llmproxy provider:re
 | _(REST only)_ | `GET /api/providers/load` — live load-balancer state (in-flight, cooldowns, counters) |
 | `llmproxy provider:groups` | `GET /api/providers/groups` |
 | `llmproxy provider:usage` | `GET /api/providers/usage` |
+| _(REST only)_ | `GET /api/providers/usage/report` — JSON detail by provider account/model and UTC period |
 | `llmproxy provider:add <id> [--name <n>] [--vision <t|f>]` | `POST /api/providers/{id}/login` |
 | `llmproxy provider:add <id> --api-key <key> --vision <t|f>` | `POST /api/providers/{id}/api-key` |
 | `llmproxy provider:key <id> --api-key <key> [--vision <t|f>]` | `POST /api/providers/{id}/api-key` |
@@ -1271,6 +1273,12 @@ Use it when you want a quick operator view of:
 - provider-reported prompt-cache read/write tokens and cache-read share of input
 - per-provider usage
 - per-model usage
+
+### `llmproxy provider:usage`
+
+Shows observed llmProxy token usage by configured provider account and model for the UTC day, ISO week, and calendar month, including cache tokens and local period reset times. Where an upstream quota API is integrated, it also reports that account data: OpenCode Go exposes exact used percentages and reset timestamps for its rolling 5-hour, weekly, and monthly allowance; OpenRouter reports key-level monetary usage and limits; DeepSeek reports account balance. Other providers are marked as having no connected upstream quota API.
+
+OpenCode Go limits are shared allowance across models, not token caps. Its official endpoint returns allowance percentages and reset timestamps, while the Go model catalogue lists each model’s monthly allowance by plan. llmProxy therefore keeps those exact upstream values separate from per-model token counts observed locally. Local usage covers requests routed through llmProxy only. `GET /api/providers/usage/report` returns this report as JSON.
 
 For a local JSONL sink, the command streams and aggregates the complete file instead of applying the 1,000-record page limit used by record queries. It also reports how many requests require cost accounting; it does not calculate monetary cost because metering records do not store provider prices or billed amounts.
 

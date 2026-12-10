@@ -1,4 +1,12 @@
 {
+  "0.3.147": {
+    "it": [
+      "Legge il metering JSONL in streaming per `provider:usage`, così i report per account funzionano anche quando il file storico supera il limite di dimensione di una stringa in memoria."
+    ],
+    "en": [
+      "Streams the JSONL metering file for `provider:usage`, so account reports keep working when the history exceeds the in-memory string size limit."
+    ]
+  },
   "0.3.146": {
     "it": [
       "Estende `llmproxy provider:usage` con consumo token e cache per account/modello su giorno UTC, settimana ISO e mese di calendario, incluse le date di reset.",

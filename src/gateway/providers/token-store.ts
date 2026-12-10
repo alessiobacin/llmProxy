@@ -19,6 +19,8 @@ interface ProviderToken {
   scope: string;
   default_model: string;
   endpoint_variant: string;
+  custom_endpoint?: string;
+  custom_protocol?: string;
   coding_score?: number;
   vision?: boolean;
   free_model?: boolean;
@@ -179,6 +181,12 @@ function normalizeProvider(provider: Record<string, unknown> | null | undefined,
   }
   if (provider?.image_model) {
     token.image_model = String(provider.image_model).trim();
+  }
+  if (provider?.custom_endpoint) {
+    token.custom_endpoint = String(provider.custom_endpoint).trim();
+  }
+  if (provider?.custom_protocol) {
+    token.custom_protocol = String(provider.custom_protocol).trim().toLowerCase();
   }
   if (provider?.video_model) {
     token.video_model = String(provider.video_model).trim();

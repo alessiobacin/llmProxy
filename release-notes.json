@@ -1,4 +1,12 @@
 {
+  "0.3.144": {
+    "it": [
+      "Corregge il salvataggio degli endpoint e protocolli personalizzati OpenAI/Anthropic nel registro provider, così le configurazioni restano disponibili dopo il riavvio."
+    ],
+    "en": [
+      "Fixes persistence of custom OpenAI/Anthropic endpoints and protocols so provider configuration survives restarts."
+    ]
+  },
   "0.3.142": {
     "it": [
       "Corregge `llmproxy stats`: il sink JSONL viene aggregato in streaming su tutti i record invece di fermarsi ai primi 1.000.",

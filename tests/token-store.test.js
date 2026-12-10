@@ -70,6 +70,27 @@ test("token store persists free_model flags for provider/model instances", { con
   assert.equal(reloaded.getProvider("opencode").free_model, true);
 });
 
+test("token store persists custom compatible endpoint settings across reloads", { concurrency: false }, () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-custom-endpoint-"));
+  const tokenFile = path.join(tempRoot, "copilot-token.json");
+  const store = createTokenStore({ filePath: tokenFile });
+
+  store.saveProvider("orcarouter", {
+    access_token: "sk-orcarouter-test",
+    token_type: "api_key",
+    scope: "api_key",
+    provider: "custom-openai",
+    auth_type: "api_key",
+    default_model: "orcarouter/free",
+    custom_endpoint: "https://api.orcarouter.ai/v1",
+    custom_protocol: "openai",
+  });
+
+  const reloaded = createTokenStore({ filePath: tokenFile });
+  assert.equal(reloaded.getProvider("orcarouter").custom_endpoint, "https://api.orcarouter.ai/v1");
+  assert.equal(reloaded.getProvider("orcarouter").custom_protocol, "openai");
+});
+
 test("token store persists proxy_rotation flags for provider/model instances", { concurrency: false }, () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "llmproxy-token-store-proxy-rotation-"));
   const tokenFile = path.join(tempRoot, "copilot-token.json");

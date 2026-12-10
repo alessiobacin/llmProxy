@@ -37,6 +37,62 @@ test("resolveProviderSelection preserves proxy settings for local providers", ()
   assert.equal(selection.providerCandidates?.[0]?.proxy_api_key, "secret");
 });
 
+test("resolveProviderSelection preserves custom endpoint settings for local providers", () => {
+  const selection = resolveProviderSelection({
+    requestedProvider: "orcarouter-glm-53-f",
+    requestedModel: "z-ai/glm-5.3-flash-free",
+    hierarchyContext: null,
+    traceId: "trace-orcarouter-local",
+    tokenStore: {
+      getProvider(id) {
+        if (id !== "orcarouter-glm-53-f") return null;
+        return {
+          id,
+          name: "OrcaRouter GLM",
+          provider: "custom-openai",
+          access_token: "sk-orca-test",
+          auth_type: "api_key",
+          token_type: "api_key",
+          scope: "api_key",
+          default_model: "z-ai/glm-5.3-flash-free",
+          custom_endpoint: "https://api.orcarouter.ai/v1",
+          custom_protocol: "openai",
+        };
+      },
+    },
+    providerRegistry: { resolveCandidates: () => [] },
+  });
+
+  assert.equal(selection.providerCandidates?.[0]?.custom_endpoint, "https://api.orcarouter.ai/v1");
+  assert.equal(selection.providerCandidates?.[0]?.custom_protocol, "openai");
+});
+
+test("resolveProviderSelection preserves custom endpoint settings for token-store fallbacks", () => {
+  const { createProviderRegistry } = require("../lib/ts-build/gateway/providers/provider-registry");
+  const registry = createProviderRegistry({ persistence: { read: () => ({ entries: [] }), write: () => {} }, secret: null });
+  const selection = resolveProviderSelection({
+    requestedProvider: "auto",
+    hierarchyContext: null,
+    traceId: "trace-orcarouter-fallback",
+    tokenStore: {
+      listProviders: () => [{
+        id: "orcarouter-glm-53-f",
+        name: "OrcaRouter GLM",
+        provider: "custom-openai",
+        access_token: "sk-orca-test",
+        default_model: "z-ai/glm-5.3-flash-free",
+        custom_endpoint: "https://api.orcarouter.ai/v1",
+        custom_protocol: "openai",
+      }],
+      getProviderOrder: () => ["orcarouter-glm-53-f"],
+    },
+    providerRegistry: registry,
+  });
+
+  assert.equal(selection.providerCandidates?.[0]?.custom_endpoint, "https://api.orcarouter.ai/v1");
+  assert.equal(selection.providerCandidates?.[0]?.custom_protocol, "openai");
+});
+
 test("resolveProviderSelection preserves proxy settings for registry-backed providers", () => {
   const selection = resolveProviderSelection({
     requestedProvider: "auto",

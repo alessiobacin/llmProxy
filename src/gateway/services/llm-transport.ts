@@ -42,6 +42,8 @@ interface LocalProviderEntry {
   provider?: string;
   default_model?: string;
   access_token?: string;
+  custom_endpoint?: string;
+  custom_protocol?: string;
   auth_type?: string;
   token_type?: string;
   scope?: string;
@@ -139,6 +141,8 @@ function toProviderCandidate(p: LocalProviderEntry): Record<string, unknown> {
     scope: String(p.scope || (p.provider === "copilot" ? "read:user" : "api_key")),
     default_model: p.default_model || "",
     endpoint_variant: String(p.endpoint_variant || ""),
+    ...(p.custom_endpoint ? { custom_endpoint: String(p.custom_endpoint) } : {}),
+    ...(p.custom_protocol ? { custom_protocol: String(p.custom_protocol) } : {}),
     ...(p.vision === true || p.vision === false ? { vision: p.vision } : {}),
     ...(p.free_model === true || p.free_model === false ? { free_model: p.free_model } : {}),
     ...(p.proxy_rotation === true || p.proxy_rotation === false ? { proxy_rotation: p.proxy_rotation } : {}),
@@ -188,6 +192,8 @@ function resolveProviderSelection({
           scope: String(exactLocalProvider.scope || (exactLocalProvider.provider === "copilot" ? "read:user" : "api_key")),
           default_model: exactLocalProvider.default_model || "",
           endpoint_variant: String(exactLocalProvider.endpoint_variant || ""),
+          ...(exactLocalProvider.custom_endpoint ? { custom_endpoint: String(exactLocalProvider.custom_endpoint) } : {}),
+          ...(exactLocalProvider.custom_protocol ? { custom_protocol: String(exactLocalProvider.custom_protocol) } : {}),
           ...(exactLocalProvider.vision === true || exactLocalProvider.vision === false ? { vision: exactLocalProvider.vision } : {}),
           ...(exactLocalProvider.free_model === true || exactLocalProvider.free_model === false ? { free_model: exactLocalProvider.free_model } : {}),
           ...(exactLocalProvider.proxy_rotation === true || exactLocalProvider.proxy_rotation === false ? { proxy_rotation: exactLocalProvider.proxy_rotation } : {}),

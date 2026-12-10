@@ -1,4 +1,12 @@
 {
+  "0.3.145": {
+    "it": [
+      "Corregge il routing degli account con endpoint compatibile personalizzato: endpoint e protocollo vengono mantenuti anche quando il provider diventa un candidato del gateway."
+    ],
+    "en": [
+      "Fixes routing for accounts using custom compatible endpoints by preserving endpoint and protocol when providers become gateway candidates."
+    ]
+  },
   "0.3.144": {
     "it": [
       "Corregge il salvataggio degli endpoint e protocolli personalizzati OpenAI/Anthropic nel registro provider, così le configurazioni restano disponibili dopo il riavvio."
